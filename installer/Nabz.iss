@@ -57,6 +57,9 @@ function Arguments(const Script, Mode: String): String;
 begin
   Result := '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + Script + '" -Mode ' + Mode +
     ' -AppRoot "' + ExpandConstant('{app}') + '" -TaskPrefix {#TaskPrefix} -Port {#LocalPort}';
+#ifdef TestBuild
+  Result := Result + ' -SkipUpdater';
+#endif
 end;
 
 function InstalledArguments(const Mode: String): String;

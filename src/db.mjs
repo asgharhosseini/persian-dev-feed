@@ -19,6 +19,10 @@ export function openDatabase() {
     CREATE INDEX IF NOT EXISTS posts_seen ON posts(seen DESC, rank);
     CREATE INDEX IF NOT EXISTS posts_published ON posts(published DESC);
     CREATE INDEX IF NOT EXISTS posts_fingerprint ON posts(fingerprint);
+    CREATE TABLE IF NOT EXISTS quality_picks (
+      post_id TEXT PRIMARY KEY REFERENCES posts(id), added TEXT NOT NULL,
+      focus TEXT NOT NULL, overview TEXT NOT NULL, usage TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
   return db;

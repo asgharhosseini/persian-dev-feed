@@ -41,12 +41,15 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          NABZ_UPDATE_SIGNING_KEY: ${{ secrets.NABZ_UPDATE_SIGNING_KEY }}
         run: |
           $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
           $tag = "v$version"
           $draft = gh release view $tag --json isDraft --jq '.isDraft'
           if ($LASTEXITCODE -ne 0 -or $draft -ne 'true') { throw "Create a draft release for $tag before building it." }
           $installer = Get-Item -LiteralPath "dist/Nabz-Setup-$version-x64.exe"
-          gh release upload $tag $installer.FullName
+          node scripts/update-manifest.mjs sign $installer.FullName $version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release upload $tag $installer.FullName 'dist/Nabz-Update-Manifest.json'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           gh release view $tag --json assets --jq '.assets[] | {name, size, state, digest}'

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { canonicalUrl, parseFeed, parseTrending } from '../src/sources.mjs';
+import { seedQuality } from '../src/quality.mjs';
 
 const directory = mkdtempSync(join(tmpdir(), 'persian-dev-feed-test-'));
 process.env.FEED_DATA_DIR = directory;
@@ -62,4 +63,21 @@ test('translates source paragraphs while keeping the repository name intact', as
   const translation = JSON.parse(await translatePost(post, fake));
   assert.equal(translation.title, 'org/app');
   assert.equal(translation.body, 'متن فارسی\n\nمتن فارسی');
+});
+
+test('quality picks reuse the post for a repository that was trending', () => {
+  const db = openDatabase();
+  try {
+    const now = new Date(stamp);
+    assert.equal(claimRefresh(db, 'force', now, '2026-01-03'), 'started');
+    const [post] = parseTrending(repoHtml.replaceAll('/org/app', '/detekt/detekt'), github, stamp);
+    persistRefresh(db, setting(db, 'lease').id, [post], {});
+    seedQuality(db, new Date(+now + 86_400_000).toISOString());
+    seedQuality(db, new Date(+now + 172_800_000).toISOString());
+    const picked = db.prepare(`SELECT rank, focus, added FROM posts JOIN quality_picks ON id=post_id WHERE id = ?`).get(post.id);
+    assert.equal(picked.rank, 1);
+    assert.match(picked.focus, /کاتلین/);
+    assert.equal(picked.added, '2026-01-04T08:00:00.000Z');
+    assert.equal(db.prepare('SELECT count(*) AS total FROM posts WHERE url = ?').get(post.url).total, 1);
+  } finally { db.close(); }
 });

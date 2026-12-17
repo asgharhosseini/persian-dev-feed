@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { load } from 'cheerio';
 
-export const categories = { github: 'ترند گیت‌هاب', mobile: 'توسعه موبایل', ai: 'هوش مصنوعی', programming: 'برنامه‌نویسی' };
+export const categories = { github: 'ترند گیت‌هاب', quality: 'کیفیت کد', mobile: 'توسعه موبایل', ai: 'هوش مصنوعی', programming: 'برنامه‌نویسی' };
+
+export function postId(key) {
+  return createHash('sha256').update(key).digest('hex').slice(0, 20);
+}
 const mobileTerms = /\b(android|ios|swiftui|react native|flutter|jetpack|kotlin|mobile|xcode)\b/i;
 const aiTerms = /\b(ai|llms?|machine learning|pytorch|gemini|openai|chatgpt|claude|ollama|inference)\b/i;
 const devTerms = /\b(programming|developer|typescript|javascript|python|rust|linux|github|software|compiler|database|postgres|browser|open.source|webassembly|web dev)\b/i;
@@ -80,7 +84,7 @@ function post(raw, source, stamp) {
   const category = raw.category || source.category;
   const key = category === 'github' ? url.toLowerCase() : url;
   return {
-    id: createHash('sha256').update(key).digest('hex').slice(0, 20),
+    id: postId(key),
     category, url, title: shorten(raw.title, 280), source: source.name,
     published: dateOr(raw.date, stamp), seen: stamp, rank: raw.rank ?? null,
     stars: raw.stars ?? null, starsToday: raw.starsToday ?? null,

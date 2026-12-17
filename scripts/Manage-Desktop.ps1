@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][ValidateSet('Prepare', 'Install', 'Remove', 'Open')][string]$Mode,
     [Parameter(Mandatory)][string]$AppRoot,
     [ValidatePattern('^[A-Za-z0-9-]+$')][string]$TaskPrefix = 'PersianDevFeed',
-    [ValidateRange(1,65535)][int]$Port = 4178
+    [ValidateRange(1,65535)][int]$Port = 4178,
+    [switch]$SkipUpdater
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,6 +12,7 @@ $node = Join-Path $app 'runtime\node.exe'
 $envFile = Join-Path $app '.env'
 $serverTask = "$TaskPrefix-Server"
 $refreshTask = "$TaskPrefix-Refresh"
+$updateTask = "$TaskPrefix-Update"
 $taskNames = @($serverTask, $refreshTask)
 $tasks = @(Get-ScheduledTask -TaskName $taskNames -ErrorAction SilentlyContinue)
 if ($Mode -eq 'Install') {
@@ -47,6 +49,26 @@ function Stop-FeedTasks($TasksToStop) {
     foreach ($task in $TasksToStop) {
         if ($task.State -eq 'Running') { Stop-ScheduledTask -InputObject $task }
     }
+}
+
+function Register-FeedUpdater {
+    if ($SkipUpdater) { return }
+    $current = Get-ScheduledTask -TaskName $updateTask -ErrorAction SilentlyContinue
+    if ($current) {
+        if ($current.Actions[0].WorkingDirectory -ne $app) { throw "An unrelated task already uses the name $updateTask." }
+        return
+    }
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $runner = Join-Path $app 'scripts\Update-Desktop.ps1'
+    $arguments = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -AppRoot "{1}"' -f $runner, $app
+    $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments -WorkingDirectory $app
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    $triggers = @((New-ScheduledTaskTrigger -AtLogOn -User $user), (New-ScheduledTaskTrigger -Daily -At ([DateTime]::Today.AddHours(9))))
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+    $null = Register-ScheduledTask -TaskName $updateTask -Description 'Checks for signed updates to Nabz.' `
+        -Action $action -Principal $principal -Trigger $triggers -Settings $settings
 }
 
 function Stop-PackagedProcesses {
@@ -131,6 +153,7 @@ switch ($Mode) {
             Start-ScheduledTask -TaskName $serverTask
             Wait-FeedHealth $localPort
             Start-ScheduledTask -TaskName $refreshTask
+            Register-FeedUpdater
         } catch {
             $problem = $_
             foreach ($name in $taskNames) {
@@ -149,6 +172,11 @@ switch ($Mode) {
         }
     }
     'Remove' {
+        $updater = Get-ScheduledTask -TaskName $updateTask -ErrorAction SilentlyContinue
+        if ($updater -and $updater.Actions[0].WorkingDirectory -eq $app) {
+            Stop-FeedTasks @($updater)
+            Unregister-ScheduledTask -TaskName $updateTask -Confirm:$false
+        }
         Stop-FeedTasks $appTasks
         Stop-PackagedProcesses
         foreach ($task in $appTasks) { Unregister-ScheduledTask -TaskName $task.TaskName -Confirm:$false }

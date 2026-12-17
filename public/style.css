@@ -83,6 +83,10 @@ h1, h2, h3, p { margin: 0; }
 .topic[data-topic=mobile] { background: #dcebe1; color: #245641; }
 .topic[data-topic=ai] { background: #e8e3f0; color: #594377; }
 .topic[data-topic=github] { background: #f5e1d8; color: #8d3526; }
+.topic[data-topic=quality] { background: #d7edeb; color: #245951; }
+.section-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 12px; }
+.feed-list .section-title h2 { margin: 0; }
+.section-title a { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; color: var(--accent); font-weight: 720; font-size: .88rem; }
 .card h2, .card h3 { text-align: right; overflow-wrap: anywhere; }
 .card h2 { font-size: clamp(1.7rem, 3.6vw, 3.05rem); line-height: 1.38; margin: 17px 0 10px; font-weight: 860; }
 .card h3 { font-size: 1.16rem; line-height: 1.55; margin: 12px 0 6px; font-weight: 800; }

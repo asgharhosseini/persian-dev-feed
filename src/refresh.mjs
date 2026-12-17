@@ -1,8 +1,9 @@
 import { pathToFileURL } from 'node:url';
-import { claimRefresh, openDatabase, persistRefresh, setting } from './db.mjs';
+import { claimRefresh, openDatabase, persistRefresh, setSetting, setting } from './db.mjs';
 import { expandNews, expandRepository, fetchSource, getSources } from './sources.mjs';
 import { getTranslator, translatePost } from './translate.mjs';
 import { writeArticles } from './articles.mjs';
+import { discoverQuality, seedQuality } from './quality.mjs';
 
 export function dayKey(date = new Date()) {
   return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short' }).format(date);
@@ -15,11 +16,24 @@ export async function refresh(mode = 'force') {
   const day = dayKey(now);
   const stamp = now.toISOString();
   try {
+    seedQuality(db, stamp);
     const result = claimRefresh(db, mode, now, day);
     if (result !== 'started') return { result };
     const leaseId = setting(db, 'lease').id;
     const previous = setting(db, 'status');
-    const fetched = await Promise.allSettled(sources.map((source) => fetchSource(source, stamp)));
+    const [fetched, qualityPick] = await Promise.all([
+      Promise.allSettled(sources.map((source) => fetchSource(source, stamp))),
+      (async () => {
+        if (setting(db, 'quality-search-day') === day) return;
+        try {
+          const pick = await discoverQuality(db, now, day);
+          setSetting(db, 'quality-search-day', day);
+          return pick;
+        } catch (error) {
+          console.error(`Code quality repository search: ${error.message}`);
+        }
+      })(),
+    ]);
     const failed = [];
     const unique = new Map();
     const titles = new Set();
@@ -40,6 +54,7 @@ export async function refresh(mode = 'force') {
         unique.set(post.id, post);
       }
     }
+    if (qualityPick && !unique.has(qualityPick.id)) unique.set(qualityPick.id, qualityPick);
 
     const stored = db.prepare('SELECT id, persian, excerpt, seen FROM posts WHERE id = ?');
     const sameHeadline = db.prepare('SELECT id FROM posts WHERE fingerprint = ? AND category != ? AND published >= ?');

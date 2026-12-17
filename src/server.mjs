@@ -4,12 +4,14 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, setting } from './db.mjs';
 import { categories } from './sources.mjs';
+import { seedQuality } from './quality.mjs';
 import { renderFeed, renderMissing, renderPost } from './views.mjs';
 
 const port = Number(process.env.FEED_PORT || 4178);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('FEED_PORT must be an integer from 1 to 65535');
 const host = '127.0.0.1';
 const db = openDatabase();
+seedQuality(db);
 const localHosts = new Set([`${host}:${port}`, `localhost:${port}`]);
 const typeFont = 'font/woff2';
 const fonts = '../node_modules/@fontsource-variable/vazirmatn/files/';
@@ -20,13 +22,23 @@ const assets = new Map([
   ['/font-arabic.woff2', [`${fonts}vazirmatn-arabic-wght-normal.woff2`, typeFont]],
   ['/font-latin.woff2', [`${fonts}vazirmatn-latin-wght-normal.woff2`, typeFont]],
 ]);
+const joinedPosts = `SELECT posts.*, quality_picks.added AS qualityDate, quality_picks.focus AS qualityFocus,
+  quality_picks.overview AS qualityOverview, quality_picks.usage AS qualityUsage,
+  CASE WHEN category = 'github' THEN seen ELSE published END AS display_date
+  FROM posts LEFT JOIN quality_picks ON quality_picks.post_id = posts.id`;
 const prepared = {
-  all: db.prepare(`SELECT *, CASE WHEN category = 'github' THEN seen ELSE published END AS display_date
-    FROM posts WHERE (? = 'all' OR category = ?)
-    ORDER BY substr(display_date, 1, 10) DESC, category = 'github', display_date DESC, rank, id LIMIT ? OFFSET ?`),
-  trends: db.prepare(`SELECT * FROM posts WHERE category='github' AND seen =
-    (SELECT max(seen) FROM posts WHERE category='github') ORDER BY rank LIMIT 3`),
-  post: db.prepare('SELECT * FROM posts WHERE id = ?'),
+  all: db.prepare(`${joinedPosts}
+    WHERE CASE @category
+      WHEN 'quality' THEN quality_picks.post_id IS NOT NULL
+      WHEN 'github' THEN category = 'github' AND rank IS NOT NULL
+      WHEN 'all' THEN @archive OR category != 'github' OR rank IS NOT NULL
+      ELSE category = @category END
+    ORDER BY CASE WHEN @category = 'quality' THEN qualityDate END DESC,
+      substr(display_date, 1, 10) DESC, category = 'github', display_date DESC, rank, id LIMIT @limit OFFSET @offset`),
+  trends: db.prepare(`SELECT * FROM posts WHERE category='github' AND rank IS NOT NULL AND seen =
+    (SELECT max(seen) FROM posts WHERE category='github' AND rank IS NOT NULL) ORDER BY rank LIMIT 3`),
+  quality: db.prepare(`${joinedPosts} WHERE quality_picks.post_id IS NOT NULL ORDER BY qualityDate DESC, quality_picks.rowid LIMIT 3`),
+  post: db.prepare(`${joinedPosts} WHERE posts.id = ?`),
 };
 const pageSize = 12;
 let child;
@@ -96,9 +108,11 @@ const server = createServer(async (request, response) => {
       const category = Object.hasOwn(categories, selected) ? selected : 'all';
       const page = Math.min(1_000_000, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1));
       const archive = url.pathname === '/archive';
-      const posts = prepared.all.all(category, category, pageSize + 1, (page - 1) * pageSize);
-      const trends = !archive && page === 1 && category === 'all' ? prepared.trends.all() : [];
-      return reply(response, 200, renderFeed({ posts: posts.slice(0, pageSize), category, page, archive, trends, status,
+      const posts = prepared.all.all({ category, archive: Number(archive), limit: pageSize + 1, offset: (page - 1) * pageSize });
+      const home = !archive && page === 1 && category === 'all';
+      const trends = home ? prepared.trends.all() : [];
+      const quality = home ? prepared.quality.all() : [];
+      return reply(response, 200, renderFeed({ posts: posts.slice(0, pageSize), category, page, archive, trends, quality, status,
         running: current.running, more: posts.length > pageSize }), html);
     }
     const match = url.pathname.match(/^\/post\/([a-f0-9]{20})$/);

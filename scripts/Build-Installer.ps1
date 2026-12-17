@@ -28,7 +28,8 @@ foreach ($directory in @('src','public')) {
     Copy-Item -LiteralPath (Join-Path $project $directory) -Destination (Join-Path $payload $directory) -Recurse
 }
 foreach ($file in @('README.md','sources.json','package.json','package-lock.json','scripts\Manage-Desktop.ps1',
-        'scripts\Run-Feed.ps1','scripts\Install-ScheduledTasks.ps1','scripts\copy-archive.mjs')) {
+        'scripts\Run-Feed.ps1','scripts\Install-ScheduledTasks.ps1','scripts\copy-archive.mjs','scripts\Update-Desktop.ps1',
+        'scripts\update-manifest.mjs','installer\UpdatePublicKey.pem')) {
     $target = Join-Path $payload $file
     $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target)
     Copy-Item -LiteralPath (Join-Path $project $file) -Destination $target
