@@ -1,0 +1,113 @@
+import { pathToFileURL } from 'node:url';
+import { claimRefresh, openDatabase, persistRefresh, setting } from './db.mjs';
+import { expandNews, expandRepository, fetchSource, getSources } from './sources.mjs';
+import { getTranslator, translatePost } from './translate.mjs';
+import { writeArticles } from './articles.mjs';
+
+export function dayKey(date = new Date()) {
+  return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short' }).format(date);
+}
+
+export async function refresh(mode = 'force') {
+  const sources = await getSources();
+  const db = openDatabase();
+  const now = new Date();
+  const day = dayKey(now);
+  const stamp = now.toISOString();
+  try {
+    const result = claimRefresh(db, mode, now, day);
+    if (result !== 'started') return { result };
+    const leaseId = setting(db, 'lease').id;
+    const previous = setting(db, 'status');
+    const fetched = await Promise.allSettled(sources.map((source) => fetchSource(source, stamp)));
+    const failed = [];
+    const unique = new Map();
+    const titles = new Set();
+    for (const [index, batch] of fetched.entries()) {
+      if (batch.status === 'rejected') {
+        failed.push(sources[index].name);
+        console.error(`${sources[index].name}: ${batch.reason?.cause?.code || batch.reason.message}`);
+        continue;
+      }
+      for (const post of batch.value) {
+        const duplicate = unique.get(post.id);
+        if (duplicate) {
+          duplicate.points ??= post.points;
+          continue;
+        }
+        if (post.fingerprint.length >= 24 && titles.has(post.fingerprint)) continue;
+        titles.add(post.fingerprint);
+        unique.set(post.id, post);
+      }
+    }
+
+    const stored = db.prepare('SELECT id, persian, excerpt, seen FROM posts WHERE id = ?');
+    const sameHeadline = db.prepare('SELECT id FROM posts WHERE fingerprint = ? AND category != ? AND published >= ?');
+    const cutoff = new Date(+now - 14 * 86400_000).toISOString();
+    const posts = [...unique.values()].filter((post) => post.category === 'github' || post.fingerprint.length < 24
+      || stored.get(post.id) || !sameHeadline.get(post.fingerprint, 'github', cutoff));
+    await Promise.all(posts.map((post) => {
+      const cached = stored.get(post.id);
+      if (cached?.excerpt && +now - Date.parse(cached.seen) < 7 * 86400_000 && cached.excerpt.includes('\n\n')) {
+        post.excerpt = cached.excerpt;
+        return null;
+      }
+      return post.category === 'github' ? expandRepository(post) : expandNews(post);
+    }));
+    let translation = 'disabled';
+    const engine = process.env.FEED_TRANSLATE === 'off' ? 'off' : process.env.FEED_ARTICLE_ENGINE || 'local';
+    if (process.env.FEED_TRANSLATE !== 'off' && posts.length) {
+      const needsTranslation = [];
+      try {
+        for (const post of posts) {
+          const cached = JSON.parse(stored.get(post.id)?.persian || 'null');
+          if (cached?.originalTitle === post.title && cached?.originalExcerpt === post.excerpt
+              && (engine !== 'codex' || cached.engine === 'codex')) {
+            post.persian = JSON.stringify(cached);
+          } else if (engine === 'codex' || post.category !== 'github' || post.excerpt) {
+            needsTranslation.push(post);
+          }
+        }
+        if (needsTranslation.length) {
+          if (engine === 'codex') {
+            const batches = [];
+            for (let index = 0; index < needsTranslation.length; index += 16) batches.push(needsTranslation.slice(index, index + 16));
+            const outcomes = await Promise.allSettled(batches.map(writeArticles));
+            for (const result of outcomes) if (result.status === 'rejected') console.error(result.reason.message);
+          } else {
+            const translate = await getTranslator();
+            const until = Date.now() + 210_000;
+            for (const post of needsTranslation) {
+              if (Date.now() > until) break;
+              post.persian = await translatePost(post, translate);
+            }
+          }
+        }
+        translation = needsTranslation.some((post) => !post.persian) ? 'partial' : 'ok';
+      } catch (error) {
+        translation = 'unavailable';
+        console.error(`Persian translation: ${error.message}`);
+      }
+    }
+    const status = {
+      day, attempted: stamp, finished: new Date().toISOString(), failed, translation, engine,
+      lastSuccess: failed.length < sources.length ? stamp : previous?.lastSuccess || null,
+      sourceCount: sources.length, received: posts.length,
+    };
+    persistRefresh(db, leaseId, posts, status);
+    return { result: failed.length === sources.length ? 'failed' : 'done', ...status };
+  } finally {
+    db.close();
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const result = await refresh(process.argv.includes('--due') ? 'due' : 'force');
+    console.log(JSON.stringify(result));
+    if (result.result === 'failed') process.exitCode = 1;
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

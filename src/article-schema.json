@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "properties": {
+    "articles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "intro": { "type": "string" },
+          "body": { "type": "array", "items": { "type": "string" } },
+          "context": { "type": "string" }
+        },
+        "required": ["id", "title", "intro", "body", "context"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["articles"],
+  "additionalProperties": false
+}

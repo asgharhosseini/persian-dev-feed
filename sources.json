@@ -1,0 +1,9 @@
+[
+  { "name": "GitHub Trending", "type": "github", "url": "https://github.com/trending", "category": "github", "limit": 10 },
+  { "name": "Android Developers", "type": "feed", "url": "https://android-developers.googleblog.com/feeds/posts/default?alt=rss", "category": "mobile", "limit": 3 },
+  { "name": "Apple Developer", "type": "feed", "url": "https://developer.apple.com/news/rss/news.rss", "category": "mobile", "limit": 3 },
+  { "name": "OpenAI", "type": "feed", "url": "https://openai.com/news/rss.xml", "category": "ai", "limit": 3 },
+  { "name": "Hugging Face", "type": "feed", "url": "https://huggingface.co/blog/feed.xml", "category": "ai", "limit": 3 },
+  { "name": "GitHub Changelog", "type": "feed", "url": "https://github.blog/changelog/feed/", "category": "programming", "limit": 3 },
+  { "name": "Hacker News", "type": "hn", "url": "https://hn.algolia.com/api/v1/search?tags=front_page,story&hitsPerPage=50", "category": "programming", "limit": 6 }
+]
