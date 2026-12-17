@@ -1,0 +1,52 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.19.0'
+          architecture: x64
+      - name: Install the verified compiler
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C') {
+              throw 'The downloaded Inno Setup compiler failed hash verification.'
+          }
+          $compiler = Join-Path $env:RUNNER_TEMP 'InnoSetup'
+          $process = Start-Process $setup -ArgumentList @('/PORTABLE=1','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="'+$compiler+'"')) -Wait -WindowStyle Hidden -PassThru
+          if ($process.ExitCode -ne 0) { exit $process.ExitCode }
+          "NABZ_COMPILER=$(Join-Path $compiler 'ISCC.exe')" >> $env:GITHUB_ENV
+      - name: Build and verify the installer
+        shell: pwsh
+        run: |
+          & ./scripts/Build-Installer.ps1 -CompilerPath $env:NABZ_COMPILER
+          $installer = Get-ChildItem dist -Filter 'Nabz-Setup-*-x64.exe' | Select-Object -First 1
+          if (!$installer) { throw 'No x64 installer was produced.' }
+          Get-FileHash $installer.FullName -Algorithm SHA256 | Format-List
+      - name: Attach the installer to the matching draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $tag = "v$version"
+          $draft = gh release view $tag --json isDraft --jq '.isDraft'
+          if ($LASTEXITCODE -ne 0 -or $draft -ne 'true') { throw "Create a draft release for $tag before building it." }
+          $installer = Get-Item -LiteralPath "dist/Nabz-Setup-$version-x64.exe"
+          gh release upload $tag $installer.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release view $tag --json assets --jq '.assets[] | {name, size, state, digest}'
