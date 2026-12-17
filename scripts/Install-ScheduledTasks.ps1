@@ -1,10 +1,14 @@
 param(
-    [ValidatePattern('^([01]\d|2[0-3]):[0-5]\d$')][string]$Time = '08:00'
+    [ValidatePattern('^([01]\d|2[0-3]):[0-5]\d$')][string]$Time = '08:00',
+    [ValidatePattern('^[A-Za-z0-9-]+$')][string]$TaskPrefix = 'PersianDevFeed',
+    [string]$NodePath,
+    [switch]$RegisterOnly
 )
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
-$node = Get-Command node.exe -CommandType Application | Select-Object -First 1 -ExpandProperty Source
+$node = if ($NodePath) { (Resolve-Path -LiteralPath $NodePath).Path }
+else { Get-Command node.exe -CommandType Application | Select-Object -First 1 -ExpandProperty Source }
 $runner = Join-Path $PSScriptRoot 'Run-Feed.ps1'
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -22,10 +26,12 @@ function New-FeedAction([string]$Mode) {
     New-ScheduledTaskAction -Execute $powershell -Argument $arguments -WorkingDirectory $project
 }
 
-$null = Register-ScheduledTask -TaskName 'PersianDevFeed-Refresh' -Description 'Collects public programming news and GitHub trends.' `
+$null = Register-ScheduledTask -TaskName "$TaskPrefix-Refresh" -Description 'Collects public programming news and GitHub trends.' `
     -Action (New-FeedAction 'Refresh') -Principal $principal -Trigger @($daily, $logon) -Settings $refreshSettings -Force
-$null = Register-ScheduledTask -TaskName 'PersianDevFeed-Server' -Description 'Serves the local Persian programming news reader.' `
+$null = Register-ScheduledTask -TaskName "$TaskPrefix-Server" -Description 'Serves the local Persian programming news reader.' `
     -Action (New-FeedAction 'Server') -Principal $principal -Trigger $logon -Settings $serverSettings -Force
-Start-ScheduledTask -TaskName 'PersianDevFeed-Server'
-Start-ScheduledTask -TaskName 'PersianDevFeed-Refresh'
-Get-ScheduledTask -TaskName 'PersianDevFeed-Server','PersianDevFeed-Refresh' | Select-Object TaskName, State
+if (!$RegisterOnly) {
+    Start-ScheduledTask -TaskName "$TaskPrefix-Server"
+    Start-ScheduledTask -TaskName "$TaskPrefix-Refresh"
+}
+Get-ScheduledTask -TaskName "$TaskPrefix-Server","$TaskPrefix-Refresh" | Select-Object TaskName, State

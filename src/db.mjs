@@ -43,7 +43,7 @@ export function claimRefresh(db, mode, now, stamp) {
     const engine = process.env.FEED_TRANSLATE === 'off' ? 'off' : process.env.FEED_ARTICLE_ENGINE || 'local';
     const sameEngine = previous?.engine === engine;
     const completedToday = sameEngine && previous?.day === stamp && previous.failed.length === 0
-      && !['partial', 'unavailable'].includes(previous.translation);
+      && !['pending', 'partial', 'unavailable'].includes(previous.translation);
     const recentlyTried = sameEngine && lastAttempt && now - lastAttempt < 30 * 60_000;
     let result = 'started';
     if (lease && lease.expires > now.toISOString()) result = 'running';
@@ -59,7 +59,7 @@ export function claimRefresh(db, mode, now, stamp) {
   }
 }
 
-export function persistRefresh(db, leaseId, posts, status) {
+export function persistRefresh(db, leaseId, posts, status, complete = true) {
   db.exec('BEGIN IMMEDIATE');
   try {
     if (setting(db, 'lease')?.id !== leaseId) {
@@ -79,7 +79,7 @@ export function persistRefresh(db, leaseId, posts, status) {
         AND (excluded.source != 'Hacker News' OR posts.source = 'Hacker News')`);
     for (const post of posts) save.run(post);
     setSetting(db, 'status', status);
-    setSetting(db, 'lease', null);
+    if (complete) setSetting(db, 'lease', null);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');

@@ -56,7 +56,12 @@ export async function refresh(mode = 'force') {
     }));
     let translation = 'disabled';
     const engine = process.env.FEED_TRANSLATE === 'off' ? 'off' : process.env.FEED_ARTICLE_ENGINE || 'local';
+    const status = {
+      day, attempted: stamp, failed, engine, sourceCount: sources.length, received: posts.length,
+      lastSuccess: failed.length < sources.length ? stamp : previous?.lastSuccess || null,
+    };
     if (process.env.FEED_TRANSLATE !== 'off' && posts.length) {
+      persistRefresh(db, leaseId, posts, { ...status, translation: 'pending' }, false);
       const needsTranslation = [];
       try {
         for (const post of posts) {
@@ -89,13 +94,9 @@ export async function refresh(mode = 'force') {
         console.error(`Persian translation: ${error.message}`);
       }
     }
-    const status = {
-      day, attempted: stamp, finished: new Date().toISOString(), failed, translation, engine,
-      lastSuccess: failed.length < sources.length ? stamp : previous?.lastSuccess || null,
-      sourceCount: sources.length, received: posts.length,
-    };
-    persistRefresh(db, leaseId, posts, status);
-    return { result: failed.length === sources.length ? 'failed' : 'done', ...status };
+    const finished = { ...status, finished: new Date().toISOString(), translation };
+    persistRefresh(db, leaseId, posts, finished);
+    return { result: failed.length === sources.length ? 'failed' : 'done', ...finished };
   } finally {
     db.close();
   }
