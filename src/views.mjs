@@ -1,4 +1,4 @@
-import { categories, isAndroidPost, shorten } from './sources.mjs';
+import { categories, isAndroidPost, newsExcerpt, shorten } from './sources.mjs';
 import { androidLessons, relatedAndroidLesson } from './android-lessons.mjs';
 import { androidLabs } from './android-labs.mjs';
 import packageInfo from '../package.json' with { type: 'json' };
@@ -94,7 +94,8 @@ function postStats(post) {
 
 function card(post, lead = false, qualityView = false) {
   const details = description(post);
-  const summary = shorten(((qualityView ? post.qualityOverview : '') || details.intro || details.body || post.qualityOverview || post.qualityFocus || post.excerpt).replace(/\s+/gu, ' '), lead ? 300 : 180);
+  const excerpt = post.category === 'github' ? post.excerpt : newsExcerpt(post.excerpt);
+  const summary = shorten(((qualityView ? post.qualityOverview : '') || details.intro || details.body || post.qualityOverview || post.qualityFocus || excerpt).replace(/\s+/gu, ' '), lead ? 300 : 180);
   const dateValue = qualityView ? post.qualityDate : post.category === 'github' ? post.seen : post.published;
   return `<article class="card${lead ? ' lead' : ''}"><div class="card-meta">${topic(post, qualityView)}<time datetime="${dateValue}">${date.format(new Date(dateValue))}</time></div>
     <${lead ? 'h2' : 'h3'} dir="auto"><a href="/post/${post.id}">${escape(details.title)}</a></${lead ? 'h2' : 'h3'}>
@@ -174,7 +175,7 @@ function relevance(evidence) {
   return topics.find(([pattern]) => pattern.test(evidence))?.[1];
 }
 
-function newsDetail(post, text) {
+function newsDetail(post, text, news) {
   const impact = {
     android: 'پیش از استفاده در اپ، نسخهٔ SDK و وابستگی‌های لازم را با مستندات رسمی و نسخهٔ فعلی پروژه مقایسه کنید.',
     mobile: 'توسعه‌دهندگان موبایل می‌توانند جزئیات و نسخه‌های ذکرشده در منبع را با ابزارها و نسخه‌های پروژه خود مقایسه کنند.',
@@ -182,24 +183,42 @@ function newsDetail(post, text) {
     programming: 'اگر از ابزار یا فناوری مطرح‌شده در این خبر استفاده می‌کنید، جزئیات فنی و نسخه‌های مرتبط را در منبع بخوانید.',
   };
   const lesson = isAndroidPost(post) ? relatedAndroidLesson(`${post.title} ${post.excerpt}`) : null;
-  return `<h2>چه اتفاقی افتاده؟</h2>${paragraphs(text.body || post.excerpt || 'این ورودی فقط عنوان و پیوند منبع دارد. جزئیات در مطلب اصلی قابل خواندن است.')}
+  const sections = text.sections || [];
+  return `<h2>اصل خبر</h2>${paragraphs(text.body || newsExcerpt(post.excerpt) || 'جزئیات در صفحهٔ منبع قابل خواندن است.')}
+    ${sections.length ? `<section class="news-sections" aria-labelledby="news-sections"><h2 id="news-sections">شرح بخش‌به‌بخش</h2>${sections.map(({ heading, paragraphs: content }) => `<section><h3 dir="auto">${escape(heading)}</h3>${content.map((paragraph) => `<p dir="auto">${escape(paragraph)}</p>`).join('')}</section>`).join('')}</section>` : ''}
+    ${news?.kind === 'excerpt' ? '<p class="article-availability">برای این خبر فقط توضیح کوتاه منبع در دسترس بود. متن کامل را از صفحهٔ اصلی بخوانید.</p>' : ''}
     ${post.points !== null ? `<p>این خبر هنگام دریافت ${digits.format(post.points)} رأی در Hacker News داشت.</p>` : ''}
     <h2>ارتباط با برنامه‌نویسی</h2><p>${escape(text.context || relevance(`${post.title} ${post.excerpt}`) || impact[post.category])}</p>
-    ${isAndroidPost(post) && text.example ? `<h2>مثال عملی در پروژه</h2>${paragraphs(text.example)}` : ''}
+    ${text.example ? `<h2>مثال عملی در پروژه</h2>${paragraphs(text.example)}` : ''}
     ${lesson ? `<a class="lesson-reference" href="/android/${lesson.slug}">آموزش مرتبط با مثال · ${escape(lesson.title)} ${icon('left', 17)}</a>` : ''}`;
+}
+
+function originalNews(post, news) {
+  if (!news?.license || news.kind !== 'article') return '';
+  const content = news.blocks.map(({ type, text }) => {
+    if (type === 'heading') return `<h3 dir="auto">${escape(text)}</h3>`;
+    if (type === 'code') return '';
+    if (type === 'table') return `<pre dir="ltr">${escape(text)}</pre>`;
+    return `<p dir="auto">${type === 'list' ? '• ' : ''}${escape(text)}</p>`;
+  }).join('');
+  return `<details class="original-news"><summary>متن اصلی مقاله و مجوز منبع</summary>
+    <p>نویسنده یا ناشر <bdi>${escape(news.author || post.source)}</bdi> · <a href="${escape(news.license)}" target="_blank" rel="noopener noreferrer">مجوز Creative Commons Attribution</a> · <a href="${escape(post.url)}" target="_blank" rel="noopener noreferrer">صفحهٔ منبع</a></p>
+    ${content}</details>`;
 }
 
 export function renderPost(post, status, running) {
   const text = description(post);
   const category = post.qualityFocus ? 'quality' : isAndroidPost(post) ? 'android' : post.category;
   const repository = category === 'github' || category === 'quality';
+  const news = post.news ? JSON.parse(post.news) : null;
   const articleDate = post.qualityDate || (post.category === 'github' ? post.seen : post.published);
   return layout(text.title, `<main id="main" class="wrap reading"><a class="back" href="${escape(feedLink(category))}">بازگشت به ${categories[category]} ${icon('left', 17)}</a>
     <article><header class="article-header"><div class="card-meta">${topic(post, category === 'quality')}<time datetime="${articleDate}">${date.format(new Date(articleDate))}</time></div>
-      <h1 dir="auto">${escape(text.title)}</h1><p class="byline"><bdi>${escape(post.qualityFocus || post.source)}</bdi>${post.qualityFocus || text.localized ? '' : ' · متن دریافتی از منبع'}</p>${text.intro && !post.qualityFocus ? `<p class="article-intro" dir="auto">${escape(text.intro)}</p>` : ''}</header>
-    <div class="article-body">${repository ? repoDetail(post, text) : newsDetail(post, text)}
-      ${text.localized || (post.qualityFocus && post.excerpt) ? `<details><summary>متن اصلی دریافتی</summary><p dir="auto">${escape(post.title)}</p>${post.excerpt ? paragraphs(post.excerpt) : ''}</details>` : ''}
-      <a class="source-link" href="${escape(post.url)}" target="_blank" rel="noopener noreferrer">${repository ? 'مشاهده مخزن' : 'خواندن منبع اصلی'} ${icon('link', 18)}</a></div>
+      <h1 dir="auto">${escape(text.title)}</h1><p class="byline"><bdi>${escape(post.qualityFocus || post.source)}</bdi>${post.qualityFocus || text.localized ? '' : ' · متن دریافتی از منبع'}</p>${text.intro && !post.qualityFocus ? `<p class="article-intro" dir="auto">${escape(text.intro)}</p>` : ''}
+      ${repository ? '' : `<a class="news-origin" href="${escape(post.url)}" target="_blank" rel="noopener noreferrer">خواندن متن کامل در منبع ${icon('link', 17)}</a>`}</header>
+    <div class="article-body">${repository ? repoDetail(post, text) : newsDetail(post, text, news)}
+      ${repository && (text.localized || (post.qualityFocus && post.excerpt)) ? `<details><summary>متن اصلی دریافتی</summary><p dir="auto">${escape(post.title)}</p>${post.excerpt ? paragraphs(post.excerpt) : ''}</details>` : originalNews(post, news)}
+      ${repository ? `<a class="source-link" href="${escape(post.url)}" target="_blank" rel="noopener noreferrer">مشاهده مخزن ${icon('link', 18)}</a>` : ''}</div>
     </article></main>`, status, running);
 }
 

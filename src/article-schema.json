@@ -11,9 +11,21 @@
           "intro": { "type": "string" },
           "body": { "type": "array", "items": { "type": "string" } },
           "context": { "type": "string" },
-          "example": { "type": "string" }
+          "example": { "type": "string" },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "heading": { "type": "string" },
+                "paragraphs": { "type": "array", "items": { "type": "string" } }
+              },
+              "required": ["heading", "paragraphs"],
+              "additionalProperties": false
+            }
+          }
         },
-        "required": ["id", "title", "intro", "body", "context", "example"],
+        "required": ["id", "title", "intro", "body", "context", "example", "sections"],
         "additionalProperties": false
       }
     }

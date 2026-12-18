@@ -139,6 +139,14 @@ body > main { flex: 1 0 auto; margin-bottom: 42px; }
 .article-body p[dir] { text-align: right; }
 .lesson-reference { display: inline-flex; align-items: center; gap: .45rem; color: var(--accent); margin-top: 12px; min-height: 44px; }
 .lesson-reference:hover, .lesson-sources a:hover { text-decoration: underline; }
+.news-origin { display: inline-flex; align-items: center; gap: .45rem; color: var(--accent); margin-top: 8px; min-height: 44px; font-size: .92rem; font-weight: 650; }
+.news-origin:hover, .original-news a:hover { text-decoration: underline; }
+.news-sections section { margin-block: 15px; padding-inline-start: 14px; border-inline-start: 2px solid #76947a; }
+.news-sections section p + p { margin-top: 9px; }
+.article-availability { margin-block: 13px; color: var(--muted); font-size: .9rem; }
+.original-news p { margin-top: 8px; }
+.original-news pre { overflow-x: auto; font-size: .85rem; }
+.original-news a { color: var(--accent); }
 .lesson-code { margin: 14px 0 20px; border-radius: 12px; background: #242d27; color: #eff5ef; overflow: hidden; }
 .lesson-code figcaption { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 14px; border-bottom: 1px solid #566557; font-size: .88rem; }
 .lesson-code button { min-height: 44px; padding-inline: 12px; border: 1px solid #738676; border-radius: 7px; color: inherit; background: #344337; }

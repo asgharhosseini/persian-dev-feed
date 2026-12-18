@@ -14,13 +14,30 @@ export function postId(key) {
 const mobileTerms = /\b(android|ios|swiftui|react native|flutter|jetpack|kotlin|mobile|xcode)\b/i;
 const aiTerms = /\b(ai|llms?|machine learning|pytorch|gemini|openai|chatgpt|claude|ollama|inference)\b/i;
 const devTerms = /\b(programming|developer|typescript|javascript|python|rust|linux|github|software|compiler|database|postgres|browser|open.source|webassembly|web dev)\b/i;
-const editorialHosts = new Set(['developer.android.com', 'android-developers.googleblog.com', 'developer.apple.com', 'openai.com', 'huggingface.co', 'github.blog']);
+const editorialHosts = new Set(['developer.android.com', 'android-developers.googleblog.com', 'developer.apple.com', 'openai.com',
+  'huggingface.co', 'github.blog', 'developer.mozilla.org', 'hacks.mozilla.org', 'web.dev', 'developer.chrome.com', 'blog.rust-lang.org']);
+const feedBody = Symbol('feedBody');
 
-export async function fetchText(url, type = 'text', headers = {}) {
-  const response = await fetch(url, {
+export async function fetchText(url, type = 'text', headers = {}, allowedHosts) {
+  const options = {
     signal: AbortSignal.timeout(17_000),
     headers: { 'User-Agent': 'PersianDevFeed/1.0', ...headers },
-  });
+  };
+  let response;
+  if (allowedHosts) {
+    let target = new URL(url);
+    for (let count = 0; count <= 4; count++) {
+      if (target.protocol !== 'https:' || target.username || target.password || target.port || !allowedHosts.has(target.hostname)) {
+        throw new Error('Article redirected outside the supported publishers');
+      }
+      response = await fetch(target, { ...options, redirect: 'manual' });
+      if (response.status < 300 || response.status >= 400) break;
+      const location = response.headers.get('location');
+      await response.body?.cancel();
+      if (!location || count === 4) throw new Error('Invalid article redirect');
+      target = new URL(location, target);
+    }
+  } else response = await fetch(url, options);
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error(`HTTP ${response.status}`);
@@ -127,15 +144,18 @@ export function parseFeed(xml, source, stamp) {
   return $('item,entry').toArray().flatMap((element) => {
     const entry = $(element);
     const link = entry.children('link').filter((_, node) => !$(node).attr('rel') || $(node).attr('rel') === 'alternate').first();
-    const body = entry.children('description,summary').first().text() || entry.children('content,content\\:encoded').first().text();
+    const body = entry.children('content,content\\:encoded').first().text();
+    const excerpt = entry.children('description,summary').first().text() || body;
     const item = post({
       title: plain(entry.children('title').first().text()),
       url: link.attr('href') || link.text().trim(),
-      excerpt: plain(body),
+      excerpt: plain(excerpt),
       category: categoryFor(entry.children('title').first().text(), source.category),
       date: entry.children('pubDate,published,updated,dc\\:date').first().text(),
     }, source, stamp);
-    return item ? [item] : [];
+    if (!item) return [];
+    if (body) item[feedBody] = body;
+    return [item];
   }).sort((a, b) => b.published.localeCompare(a.published)).slice(0, source.limit);
 }
 
@@ -193,20 +213,81 @@ export async function expandRepository(post) {
   return post;
 }
 
+function articleBlocks($, root) {
+  root.find('script,style,noscript,svg,nav,footer,form,button,.devsite-toc,.share,.related-posts,.newsletter').remove();
+  const seen = new Set();
+  return root.find('h2,h3,h4,p,li,blockquote,pre,table,figcaption').toArray().flatMap((node) => {
+    if ($(node).parents('p,li,blockquote,pre,table').length) return [];
+    const tag = node.tagName;
+    const heading = /^h[234]$/.test(tag);
+    let value;
+    if (tag === 'pre') value = $(node).text().trim();
+    else if (tag === 'table') value = $(node).find('tr').toArray().map((row) => $(row).children('th,td').toArray().map((cell) => $(cell).text().trim()).join(' | ')).join('\n');
+    else value = plain($(node).html() || '');
+    const key = value?.toLocaleLowerCase('en');
+    if (!key || seen.has(key) || /^(subscribe to|sign up for our|share this (post|article)|back to top|table of contents)\b/i.test(value)) return [];
+    seen.add(key);
+    return [{ type: heading ? 'heading' : tag === 'li' ? 'list' : tag === 'pre' ? 'code' : tag === 'table' ? 'table' : 'text', text: value }];
+  });
+}
+
+export function extractNewsArticle(html, articleUrl) {
+  const $ = load(html);
+  const license = $('a[rel~="license"], link[rel~="license"]').toArray().map((node) => $(node).attr('href'))
+    .find((href) => /^https:\/\/creativecommons\.org\/licenses\/by\/(2\.5|3\.0|4\.0)\/?$/.test(href || ''));
+  const url = new URL(articleUrl);
+  const author = $('meta[name="author"]').attr('content') || $('[rel~="author"]').first().text().trim();
+  const androidBlog = url.hostname === 'developer.android.com' && url.pathname.startsWith('/blog/posts/');
+  const notice = $('[class*="license"], [id*="license"]').text();
+  const androidLicense = androidBlog && !/all rights reserved|all content ©|used (under|with) permission/i.test(notice);
+  const roots = ['.devsite-article-body', '[itemprop="articleBody"]', '.entry-content', '.post-content', '.blog-content',
+    '.prose', 'article', 'main'];
+  const candidates = roots.flatMap((selector) => $(selector).toArray().map((node) => {
+    const blocks = articleBlocks($, $(node).clone());
+    const size = blocks.reduce((total, block) => total + (['text', 'list'].includes(block.type) ? block.text.length : 0), 0);
+    return { blocks, size };
+  }));
+  const largest = candidates.reduce((max, candidate) => Math.max(max, candidate.size), 0);
+  const selected = candidates.find(({ size }) => size >= 200 && size >= largest * .85);
+  return selected ? { kind: 'article', blocks: selected.blocks, author: shorten(author || '', 240),
+    license: license || (androidLicense ? 'https://creativecommons.org/licenses/by/2.5/' : null) } : null;
+}
+
 export async function expandNews(post) {
-  const android = isAndroidPost(post);
-  if (!editorialHosts.has(new URL(post.url).hostname) || post.excerpt.length >= (android ? 2200 : 500)) return post;
-  try {
-    const $ = load(await fetchText(post.url));
-    const summary = post.excerpt.replace(/[.\s]+$/, '').toLowerCase();
-    const lead = $('article p, .post-body p, main .prose p').toArray().map((element) => plain($(element).html() || ''))
-      .filter((paragraph) => paragraph.length >= 55 && !paragraph.toLowerCase().startsWith(summary || '\0')
-        && !/^(?:copyright|subscribe|sign up|log in|today's newsletter)/i.test(paragraph))
-      .slice(0, android ? 7 : 3);
-    const excerpts = [post.excerpt, ...new Set(lead)].filter(Boolean);
-    if (excerpts.length) post.excerpt = shorten(excerpts.join('\n\n'), android ? 2800 : 1100);
-  } catch {
-    // Keep the summary from the feed if opening the original article fails.
+  const url = new URL(post.url);
+  if (editorialHosts.has(url.hostname)) {
+    try {
+      const article = extractNewsArticle(await fetchText(url, 'text', {}, editorialHosts), post.url);
+      if (article) return article;
+    } catch {
+      // Fall back to the material provided by the feed.
+    }
   }
-  return post;
+  const body = post[feedBody];
+  if (body) {
+    const $ = load(body);
+    const blocks = articleBlocks($, $('body'));
+    if (blocks.filter((block) => block.type === 'text').length >= 2) return { kind: 'feed', blocks, license: null };
+  }
+  return { kind: 'excerpt', blocks: post.excerpt ? [{ type: 'text', text: post.excerpt }] : [], license: null };
+}
+
+export function newsExcerpt(text) {
+  const words = text.trim().split(/\s+/u);
+  return words.length > 25 ? `${words.slice(0, 25).join(' ')}…` : text;
+}
+
+export function newsEvidence(document, budget = 52_000) {
+  if (!document) return '';
+  const blocks = document.blocks.map(({ type, text }) => type === 'heading' ? `## ${text}` : type === 'list' ? `- ${text}` : text);
+  if (blocks.join('\n\n').length <= budget) return blocks.join('\n\n');
+  // Sample every interval of a long article so the conclusion and later sections reach the writer.
+  const interval = Math.max(1000, Math.floor(budget / 12));
+  const text = blocks.join('\n\n');
+  const chunks = [];
+  for (let index = 0; index < 12; index++) {
+    const from = Math.round(index * (text.length - interval) / 11);
+    chunks.push(text.slice(from, from + interval).replace(index === 0 ? /$^/ : /^\S*\s/u, ''));
+  }
+  return chunks.join('\n\n[… استمرار مقاله …]\n\n');
 }

@@ -23,6 +23,9 @@ export function openDatabase() {
       post_id TEXT PRIMARY KEY REFERENCES posts(id), added TEXT NOT NULL,
       focus TEXT NOT NULL, overview TEXT NOT NULL, usage TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS news_content (
+      post_id TEXT PRIMARY KEY REFERENCES posts(id), document TEXT NOT NULL, checked TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
   return db;
@@ -81,7 +84,12 @@ export function persistRefresh(db, leaseId, posts, status, complete = true) {
         persian=coalesce(excluded.persian,posts.persian), fingerprint=excluded.fingerprint
       WHERE excluded.seen >= posts.seen
         AND (excluded.source != 'Hacker News' OR posts.source = 'Hacker News')`);
-    for (const post of posts) save.run(post);
+    const saveNews = db.prepare(`INSERT INTO news_content (post_id,document,checked) VALUES (?,?,?)
+      ON CONFLICT(post_id) DO UPDATE SET document=excluded.document,checked=excluded.checked`);
+    for (const post of posts) {
+      const { news, newsChecked, ...fields } = post;
+      if (save.run(fields).changes && news) saveNews.run(post.id, JSON.stringify(news), newsChecked || post.seen);
+    }
     setSetting(db, 'status', status);
     if (complete) setSetting(db, 'lease', null);
     db.exec('COMMIT');
