@@ -1,5 +1,6 @@
 import { categories, isAndroidPost, shorten } from './sources.mjs';
 import { androidLessons, relatedAndroidLesson } from './android-lessons.mjs';
+import { androidLabs } from './android-labs.mjs';
 import packageInfo from '../package.json' with { type: 'json' };
 
 const icons = {
@@ -202,20 +203,30 @@ export function renderPost(post, status, running) {
     </article></main>`, status, running);
 }
 
+function lessonCode(language, code) {
+  return `<figure class="lesson-code"><figcaption><bdi>${escape(language)}</bdi><button type="button" data-copy-code>کپی کد</button></figcaption>
+    <pre dir="ltr" tabindex="0" aria-label="نمونه کد"><code>${escape(code)}</code></pre></figure>`;
+}
+
 export function renderAndroidLesson(lesson, status, running) {
+  const lab = androidLabs[lesson.slug];
   return layout(lesson.title, `<main id="main" class="wrap reading">
     <a class="back" href="${feedLink('android')}">بازگشت به مفاهیم اندروید ${icon('left', 17)}</a>
     <article><header class="article-header">
       <span class="topic" data-topic="android">${icon('android', 15)}${escape(lesson.label)}</span>
-      <h1>${escape(lesson.title)}</h1><p class="article-intro">${escape(lesson.intro)}</p></header>
+      <h1>${escape(lesson.title)}</h1><p class="article-intro">${escape(lesson.intro)}</p>
+      <nav class="lesson-outline" aria-label="بخش‌های درس"><a href="#example">نمونهٔ پایه</a><a href="#project">سناریوی پروژه</a><a href="#exercise">تمرین و آزمون</a><a href="#references">منابع</a></nav></header>
     <div class="article-body">
       <h2>مفهوم و کاربرد</h2><p>${escape(lesson.concept)}</p>
-      <h2>مثال در پروژه</h2><p>${escape(lesson.setup)}</p>
-      <figure class="lesson-code"><figcaption><bdi>${escape(lesson.language)}</bdi><button type="button" data-copy-code>کپی کد</button></figcaption>
-      <pre dir="ltr" tabindex="0" aria-label="نمونه کد"><code>${escape(lesson.code)}</code></pre></figure>
+      <h2 id="example">نمونهٔ پایه و پیش‌نیازها</h2><p>${escape(lesson.setup)}</p>
+      ${lessonCode(lesson.language, lesson.code)}
       <h2>مثال چطور کار می‌کند؟</h2><ol>${lesson.steps.map((step) => `<li>${escape(step)}</li>`).join('')}</ol>
-      <h2>تمرین و نتیجهٔ مورد انتظار</h2><p>${escape(lesson.exercise)}</p>
-      <h2>مستندات رسمی</h2><ul class="lesson-sources">${lesson.sources.map(([label, url]) => `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ${icon('link', 17)}</a></li>`).join('')}</ul>
+      <h2 id="project">سناریوی کامل‌تر در پروژه</h2><p>${escape(lab.scenario)}</p>
+      <div class="lesson-walkthrough">${lab.walkthrough.map(([heading, detail]) => `<section><h3>${escape(heading)}</h3><p>${escape(detail)}</p></section>`).join('')}</div>
+      <h3>${escape(lab.exampleTitle)}</h3>${lessonCode(lesson.language, lab.code)}<p>${escape(lab.integration)}</p>
+      <h2 id="exercise">تمرین و نتیجهٔ مورد انتظار</h2><p>${escape(lesson.exercise)}</p>
+      <h3>چک‌لیست آزمون</h3><ul>${lab.checks.map((check) => `<li>${escape(check)}</li>`).join('')}</ul>
+      <h2 id="references">مستندات رسمی</h2><ul class="lesson-sources">${lesson.sources.map(([label, url]) => `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ${icon('link', 17)}</a></li>`).join('')}</ul>
     </div></article></main>`, status, running);
 }
 

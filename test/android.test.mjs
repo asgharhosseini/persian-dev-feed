@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { load } from 'cheerio';
 import { androidLessons, getAndroidLesson } from '../src/android-lessons.mjs';
+import { androidLabs } from '../src/android-labs.mjs';
 import { isAndroidPost, parseFeed } from '../src/sources.mjs';
 import { renderAndroidLesson, renderFeed, renderPost } from '../src/views.mjs';
 
@@ -23,8 +24,11 @@ test('the Android catalog is available without articles and lessons render liter
   assert.equal($feed('[aria-labelledby="android-lessons"] .card').length, androidLessons.length);
   for (const lesson of androidLessons) {
     const $ = load(renderAndroidLesson(getAndroidLesson(lesson.slug), null, false));
-    assert.equal($('pre code').text(), lesson.code);
-    assert.equal($('[data-copy-code]').length, 1);
+    assert.deepEqual($('pre code').toArray().map((code) => $(code).text()), [lesson.code, androidLabs[lesson.slug].code]);
+    assert.equal($('[data-copy-code]').length, 2);
+    assert.equal($('.lesson-outline a[href="#project"]').length, 1);
+    assert.equal($('.lesson-walkthrough section').length, 3);
+    assert.equal(androidLabs[lesson.slug].checks.length, 3);
     assert.ok(lesson.steps.length > 1);
     assert.match($('article').text(), /نتیجهٔ مورد انتظار/);
     assert.ok($('.lesson-sources a').toArray().every((link) => new URL($(link).attr('href')).hostname === 'developer.android.com'));

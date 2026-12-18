@@ -145,6 +145,12 @@ body > main { flex: 1 0 auto; margin-bottom: 42px; }
 .lesson-code pre { margin: 0; padding: clamp(12px, 3vw, 22px); max-width: 100%; overflow-x: auto; overflow-wrap: normal; text-align: left; font-size: .88rem; line-height: 1.65; tab-size: 4; }
 .lesson-code :focus-visible { outline-color: #eab397; outline-offset: -3px; }
 .lesson-sources a { color: var(--accent); }
+.lesson-outline { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.lesson-outline a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); font-size: .88rem; font-weight: 650; }
+.article-body h3 { margin-top: 18px; font-size: 1.1rem; }
+.lesson-walkthrough { display: grid; gap: 9px; margin: 14px 0 22px; }
+.lesson-walkthrough section { padding: 10px 15px; border-inline-start: 2px solid #76947a; background: var(--card); }
+.lesson-walkthrough h3 { margin-top: 0; }
 .article-body details { margin-top: 23px; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .article-body summary { cursor: pointer; color: var(--muted); width: fit-content; }
 .source-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 3px 13px; margin-top: 22px; background: var(--accent); color: white; border-radius: 8px; font-weight: 700; }

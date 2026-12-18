@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url';
 import { claimRefresh, openDatabase, persistRefresh, setSetting, setting } from './db.mjs';
 import { expandNews, expandRepository, fetchSource, getSources, isAndroidPost } from './sources.mjs';
 import { getTranslator, translatePost } from './translate.mjs';
-import { writeArticles } from './articles.mjs';
+import { androidExampleVersion, writeArticles } from './articles.mjs';
 import { discoverQuality, seedQuality } from './quality.mjs';
 
 export function dayKey(date = new Date()) {
@@ -83,7 +83,7 @@ export async function refresh(mode = 'force') {
         for (const post of posts) {
           const cached = JSON.parse(stored.get(post.id)?.persian || 'null');
           if (cached?.originalTitle === post.title && cached?.originalExcerpt === post.excerpt
-              && (engine !== 'codex' || (cached.engine === 'codex' && (!isAndroidPost(post) || cached.example)))) {
+              && (engine !== 'codex' || (cached.engine === 'codex' && (!isAndroidPost(post) || cached.androidExampleVersion === androidExampleVersion)))) {
             post.persian = JSON.stringify(cached);
           } else if (engine === 'codex' || post.category !== 'github' || post.excerpt) {
             needsTranslation.push(post);
@@ -92,7 +92,11 @@ export async function refresh(mode = 'force') {
         if (needsTranslation.length) {
           if (engine === 'codex') {
             const batches = [];
-            for (let index = 0; index < needsTranslation.length; index += 16) batches.push(needsTranslation.slice(index, index + 16));
+            const android = needsTranslation.filter(isAndroidPost);
+            const other = needsTranslation.filter((post) => !isAndroidPost(post));
+            for (const [items, size] of [[android, 4], [other, 16]]) {
+              for (let index = 0; index < items.length; index += size) batches.push(items.slice(index, index + size));
+            }
             const outcomes = await Promise.allSettled(batches.map(writeArticles));
             for (const result of outcomes) if (result.status === 'rejected') console.error(result.reason.message);
           } else {
