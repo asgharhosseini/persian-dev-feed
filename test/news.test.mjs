@@ -13,12 +13,13 @@ const url = 'https://developer.android.com/blog/posts/example-article';
 test('article extraction keeps the title structure, tables, list content and conclusion', () => {
   const article = extractNewsArticle(`<main><article><h2>Beginning</h2><div class="prose"><p>${long}</p></div><ul><li>Optional feature</li></ul>
     <h2>Compatibility</h2><table><tr><th>Version</th><td>38</td></tr></table><aside><p>Important note</p></aside>
-    <h2>Conclusion</h2><p>Final release guidance. ${long}</p><footer><p>Subscribe to our newsletter</p></footer></article></main>`, url);
+    <h2>Conclusion</h2><p>Final release guidance. ${long}</p><footer><p>Subscribe to our newsletter</p></footer>
+    <div class="adb--subscribe"><p>Get weekly developer updates in your inbox.</p></div></article></main>`, url);
   assert.deepEqual(article.blocks.filter((block) => block.type === 'heading').map((block) => block.text), ['Beginning', 'Compatibility', 'Conclusion']);
   assert.match(newsEvidence(article), /Version \| 38/);
   assert.match(newsEvidence(article), /Final release guidance/);
   assert.match(newsEvidence(article), /Important note/);
-  assert.doesNotMatch(newsEvidence(article), /newsletter/i);
+  assert.doesNotMatch(newsEvidence(article), /newsletter|your inbox/i);
   assert.equal(article.license, 'https://creativecommons.org/licenses/by/2.5/');
 });
 

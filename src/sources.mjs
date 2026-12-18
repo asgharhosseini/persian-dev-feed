@@ -219,7 +219,7 @@ export async function expandRepository(post) {
 }
 
 function articleBlocks($, root) {
-  root.find('script,style,noscript,svg,nav,footer,form,button,.devsite-toc,.share,.related-posts,.newsletter').remove();
+  root.find('script,style,noscript,svg,nav,footer,form,button,.devsite-toc,.share,.related-posts,.newsletter,.adb--subscribe').remove();
   const seen = new Set();
   return root.find('h2,h3,h4,p,li,blockquote,pre,table,figcaption').toArray().flatMap((node) => {
     if ($(node).parents('p,li,blockquote,pre,table').length) return [];
