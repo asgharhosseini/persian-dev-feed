@@ -15,7 +15,10 @@ const mobileTerms = /\b(android|ios|swiftui|react native|flutter|jetpack|kotlin|
 const aiTerms = /\b(ai|llms?|machine learning|pytorch|gemini|openai|chatgpt|claude|ollama|inference)\b/i;
 const devTerms = /\b(programming|developer|typescript|javascript|python|rust|linux|github|software|compiler|database|postgres|browser|open.source|webassembly|web dev)\b/i;
 const editorialHosts = new Set(['developer.android.com', 'android-developers.googleblog.com', 'developer.apple.com', 'openai.com',
-  'huggingface.co', 'github.blog', 'developer.mozilla.org', 'hacks.mozilla.org', 'web.dev', 'developer.chrome.com', 'blog.rust-lang.org']);
+  'huggingface.co', 'github.blog', 'developer.mozilla.org', 'hacks.mozilla.org', 'web.dev', 'developer.chrome.com', 'blog.rust-lang.org',
+  'blog.google', 'research.google', 'kotlinlang.org', 'blog.jetbrains.com', 'swift.org', 'www.swift.org', 'reactnative.dev', 'blog.flutter.dev',
+  'engineering.fb.com', 'go.dev', 'www.anthropic.com', 'aws.amazon.com', 'www.infoq.com']);
+export const newsDocumentRevision = 2;
 const feedBody = Symbol('feedBody');
 
 export async function fetchText(url, type = 'text', headers = {}, allowedHosts) {
@@ -56,7 +59,9 @@ export async function fetchText(url, type = 'text', headers = {}, allowedHosts) 
     buffers.push(value);
   }
   const text = Buffer.concat(buffers).toString('utf8');
-  return type === 'json' ? JSON.parse(text) : text;
+  if (type === 'json') return JSON.parse(text);
+  if (type === 'article') return { text, url: response.url };
+  return text;
 }
 
 export function plain(html = '') {
@@ -227,37 +232,47 @@ function articleBlocks($, root) {
     const key = value?.toLocaleLowerCase('en');
     if (!key || seen.has(key) || /^(subscribe to|sign up for our|share this (post|article)|back to top|table of contents)\b/i.test(value)) return [];
     seen.add(key);
-    return [{ type: heading ? 'heading' : tag === 'li' ? 'list' : tag === 'pre' ? 'code' : tag === 'table' ? 'table' : 'text', text: value }];
+    return [{ type: heading ? 'heading' : tag === 'li' ? 'list' : tag === 'pre' ? 'code' : tag === 'table' ? 'table'
+      : tag === 'blockquote' ? 'quote' : 'text', text: value }];
   });
 }
 
 export function extractNewsArticle(html, articleUrl) {
   const $ = load(html);
-  const license = $('a[rel~="license"], link[rel~="license"]').toArray().map((node) => $(node).attr('href'))
-    .find((href) => /^https:\/\/creativecommons\.org\/licenses\/by\/(2\.5|3\.0|4\.0)\/?$/.test(href || ''));
   const url = new URL(articleUrl);
   const author = $('meta[name="author"]').attr('content') || $('[rel~="author"]').first().text().trim();
   const androidBlog = url.hostname === 'developer.android.com' && url.pathname.startsWith('/blog/posts/');
-  const notice = $('[class*="license"], [id*="license"]').text();
-  const androidLicense = androidBlog && !/all rights reserved|all content ©|used (under|with) permission/i.test(notice);
   const roots = ['.devsite-article-body', '[itemprop="articleBody"]', '.entry-content', '.post-content', '.blog-content',
     '.prose', 'article', 'main'];
   const candidates = roots.flatMap((selector) => $(selector).toArray().map((node) => {
     const blocks = articleBlocks($, $(node).clone());
     const size = blocks.reduce((total, block) => total + (['text', 'list'].includes(block.type) ? block.text.length : 0), 0);
-    return { blocks, size };
+    return { blocks, size, node };
   }));
   const largest = candidates.reduce((max, candidate) => Math.max(max, candidate.size), 0);
   const selected = candidates.find(({ size }) => size >= 200 && size >= largest * .85);
-  return selected ? { kind: 'article', blocks: selected.blocks, author: shorten(author || '', 240),
-    license: license || (androidLicense ? 'https://creativecommons.org/licenses/by/2.5/' : null) } : null;
+  if (!selected) return null;
+  // An unrelated license in a global menu or a recommended post cannot authorize this article.
+  const articleLinks = $(selected.node).find('a[rel~="license"], link[rel~="license"]')
+    .filter((_, node) => !$(node).parents('nav,footer,.related-posts').length);
+  const licenseLinks = $('head link[rel~="license"]').add(articleLinks);
+  const declared = licenseLinks.toArray().map((node) => $(node).attr('href')).filter(Boolean);
+  const notice = $(selected.node).find('[class*="license"], [id*="license"], [class*="copyright"]').text();
+  const restricted = /all rights reserved|all content ©|used (under|with) permission|no[ -]derivatives|CC BY-ND/i.test(notice);
+  const reuse = /^https:\/\/creativecommons\.org\/(?:licenses\/by(?:-sa)?\/(?:2\.0|2\.5|3\.0|4\.0)|publicdomain\/zero\/1\.0)\/?$/i;
+  const license = restricted ? null : declared.length
+    ? (declared.every((href) => reuse.test(href)) ? declared[0] : null)
+    : (androidBlog ? 'https://creativecommons.org/licenses/by/2.5/' : null);
+  return { kind: 'article', revision: newsDocumentRevision, publisherUrl: url.href,
+    blocks: selected.blocks, author: shorten(author || '', 240), license };
 }
 
 export async function expandNews(post) {
   const url = new URL(post.url);
   if (editorialHosts.has(url.hostname)) {
     try {
-      const article = extractNewsArticle(await fetchText(url, 'text', {}, editorialHosts), post.url);
+      const { text, url: publisherUrl } = await fetchText(url, 'article', {}, editorialHosts);
+      const article = extractNewsArticle(text, publisherUrl);
       if (article) return article;
     } catch {
       // Fall back to the material provided by the feed.
@@ -267,9 +282,9 @@ export async function expandNews(post) {
   if (body) {
     const $ = load(body);
     const blocks = articleBlocks($, $('body'));
-    if (blocks.filter((block) => block.type === 'text').length >= 2) return { kind: 'feed', blocks, license: null };
+    if (blocks.filter((block) => block.type === 'text').length >= 2) return { kind: 'feed', revision: newsDocumentRevision, blocks, license: null };
   }
-  return { kind: 'excerpt', blocks: post.excerpt ? [{ type: 'text', text: post.excerpt }] : [], license: null };
+  return { kind: 'excerpt', revision: newsDocumentRevision, blocks: post.excerpt ? [{ type: 'text', text: post.excerpt }] : [], license: null };
 }
 
 export function newsExcerpt(text) {

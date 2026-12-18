@@ -1,8 +1,9 @@
 import { pathToFileURL } from 'node:url';
-import { claimRefresh, openDatabase, persistRefresh, setSetting, setting } from './db.mjs';
-import { expandNews, expandRepository, fetchSource, getSources, isAndroidPost } from './sources.mjs';
+import { claimRefresh, openDatabase, persistRefresh, refreshEdition, setSetting, setting } from './db.mjs';
+import { expandNews, expandRepository, fetchSource, getSources, isAndroidPost, newsDocumentRevision } from './sources.mjs';
 import { getTranslator, translatePost } from './translate.mjs';
 import { androidExampleVersion, newsCoverageVersion, newsFingerprint, writeArticles } from './articles.mjs';
+import { writeFullNews } from './full-news.mjs';
 import { discoverQuality, seedQuality } from './quality.mjs';
 
 export function dayKey(date = new Date()) {
@@ -62,8 +63,11 @@ export async function refresh(mode = 'force') {
     const cutoff = new Date(+now - 14 * 86400_000).toISOString();
     const posts = [...unique.values()].filter((post) => post.category === 'github' || post.fingerprint.length < 24
       || stored.get(post.id) || !sameHeadline.get(post.fingerprint, 'github', cutoff));
+    const engine = process.env.FEED_TRANSLATE === 'off' ? 'off' : process.env.FEED_ARTICLE_ENGINE || 'local';
     const pendingArchive = db.prepare(`SELECT posts.* FROM posts LEFT JOIN news_content ON posts.id=news_content.post_id
-      WHERE posts.category != 'github' AND news_content.post_id IS NULL ORDER BY published DESC LIMIT 36`).all();
+      WHERE posts.category != 'github' AND (coalesce(json_extract(news_content.document,'$.revision'),0) < ?
+        OR (?='codex' AND coalesce(json_extract(posts.persian,'$.newsCoverageVersion'),0) < ?))
+      ORDER BY published DESC LIMIT ?`).all(newsDocumentRevision, engine, newsCoverageVersion, unique.size + 8);
     posts.push(...pendingArchive.filter((post) => !unique.has(post.id)).slice(0, mode === 'force' ? 8 : 4));
     await Promise.all(posts.map(async (post) => {
       const cached = stored.get(post.id);
@@ -74,24 +78,29 @@ export async function refresh(mode = 'force') {
       } else {
         const document = cached?.document && JSON.parse(cached.document);
         const unchanged = document && cached.title === post.title && cached.excerpt === post.excerpt;
-        if (unchanged && +now - Date.parse(cached.checked) < 3 * 86400_000) {
+        if (unchanged && document.revision === newsDocumentRevision && +now - Date.parse(cached.checked) < 3 * 86400_000) {
           post.news = document;
           post.newsChecked = cached.checked;
         } else {
           const collected = await expandNews(post);
-          post.news = unchanged && document.kind === 'article' && collected.kind !== 'article' ? document : collected;
-          post.newsChecked = post.news === document ? cached.checked : stamp;
+          if (unchanged && document.kind === 'article' && collected.kind !== 'article') {
+            post.news = { ...document, revision: newsDocumentRevision };
+            post.newsChecked = cached.checked;
+          } else {
+            post.news = collected;
+            post.newsChecked = stamp;
+          }
         }
       }
     }));
     let translation = 'disabled';
-    const engine = process.env.FEED_TRANSLATE === 'off' ? 'off' : process.env.FEED_ARTICLE_ENGINE || 'local';
     const status = {
-      day, attempted: stamp, failed, engine, sourceCount: sources.length, received: posts.length,
+      day, attempted: stamp, failed, engine, edition: refreshEdition, sourceCount: sources.length, received: posts.length,
       lastSuccess: failed.length < sources.length ? stamp : previous?.lastSuccess || null,
     };
     if (process.env.FEED_TRANSLATE !== 'off' && posts.length) {
       persistRefresh(db, leaseId, posts, { ...status, translation: 'pending' }, false);
+      const fullNews = engine === 'codex' ? writeFullNews(db, posts).catch((error) => console.error(`Full news: ${error.message}`)) : null;
       const needsTranslation = [];
       try {
         for (const post of posts) {
@@ -116,7 +125,7 @@ export async function refresh(mode = 'force') {
             }
             const deadline = Date.now() + 210_000;
             let next = 0;
-            await Promise.all(Array.from({ length: Math.min(5, batches.length) }, async () => {
+            await Promise.all(Array.from({ length: Math.min(3, batches.length) }, async () => {
               while (next < batches.length && Date.now() < deadline) {
                 const batch = batches[next++];
                 try { await writeArticles(batch); }
@@ -137,6 +146,7 @@ export async function refresh(mode = 'force') {
         translation = 'unavailable';
         console.error(`Persian translation: ${error.message}`);
       }
+      await fullNews;
     }
     const finished = { ...status, finished: new Date().toISOString(), translation };
     persistRefresh(db, leaseId, posts, finished);

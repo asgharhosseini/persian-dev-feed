@@ -41,8 +41,10 @@ const prepared = {
   trends: db.prepare(`SELECT * FROM posts WHERE category='github' AND rank IS NOT NULL AND seen =
     (SELECT max(seen) FROM posts WHERE category='github' AND rank IS NOT NULL) ORDER BY rank LIMIT 3`),
   quality: db.prepare(`${joinedPosts} WHERE quality_picks.post_id IS NOT NULL ORDER BY qualityDate DESC, quality_picks.rowid LIMIT 3`),
-  post: db.prepare(`SELECT details.*, news_content.document AS news FROM (${joinedPosts}) details
-    LEFT JOIN news_content ON news_content.post_id=details.id WHERE details.id = ?`),
+  post: db.prepare(`SELECT details.*, news_content.document AS news,
+    news_translations.source_hash AS newsTranslationHash, news_translations.result AS newsTranslation
+    FROM (${joinedPosts}) details LEFT JOIN news_content ON news_content.post_id=details.id
+    LEFT JOIN news_translations ON news_translations.post_id=details.id WHERE details.id = ?`),
 };
 const pageSize = 12;
 let child;

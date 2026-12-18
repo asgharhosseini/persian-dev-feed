@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "withheld": { "type": "boolean" },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "text": { "type": "string" }
+        },
+        "required": ["id", "text"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["withheld", "blocks"],
+  "additionalProperties": false
+}

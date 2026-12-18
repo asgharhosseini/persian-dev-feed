@@ -8,7 +8,7 @@ import { seedQuality } from '../src/quality.mjs';
 
 const directory = mkdtempSync(join(tmpdir(), 'persian-dev-feed-test-'));
 process.env.FEED_DATA_DIR = directory;
-const { claimRefresh, openDatabase, persistRefresh, setting } = await import('../src/db.mjs');
+const { claimRefresh, openDatabase, persistRefresh, refreshEdition, setting } = await import('../src/db.mjs');
 const { translatePost } = await import('../src/translate.mjs');
 after(() => rmSync(directory, { recursive: true, force: true }));
 
@@ -45,7 +45,10 @@ test('blocks a concurrent refresh and merges a repository across days', () => {
     assert.equal(claimRefresh(db, 'force', now, '2026-01-03'), 'started');
     assert.equal(claimRefresh(db, 'force', now, '2026-01-03'), 'running');
     const [post] = parseTrending(repoHtml, github, stamp);
-    persistRefresh(db, setting(db, 'lease').id, [post], { attempted: stamp, day: '2026-01-03', failed: [], engine: 'local' });
+    const status = { attempted: stamp, day: '2026-01-03', failed: [], engine: 'local' };
+    persistRefresh(db, setting(db, 'lease').id, [post], status);
+    assert.equal(claimRefresh(db, 'due', now, '2026-01-03'), 'started');
+    persistRefresh(db, setting(db, 'lease').id, [], { ...status, edition: refreshEdition });
     assert.equal(claimRefresh(db, 'due', now, '2026-01-03'), 'skipped');
     const next = new Date(+now + 86400_000);
     assert.equal(claimRefresh(db, 'due', next, '2026-01-04'), 'started');

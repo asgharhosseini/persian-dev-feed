@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { load } from 'cheerio';
 import { expandNews, extractNewsArticle, newsEvidence, parseFeed } from '../src/sources.mjs';
+import { newsTranslationHash, planNewsTranslation, validateNewsTranslation } from '../src/full-news.mjs';
 import { renderPost } from '../src/views.mjs';
 
 const stamp = '2026-12-18T06:00:00.000Z';
@@ -42,18 +43,41 @@ test('an available embedded full feed body supplies sections when article retrie
   assert.equal(result.license, null);
 });
 
-test('a news page renders the reported sections and only offers original text with a license', () => {
+test('a news page shows a licensed translation inline only when the current source was completely translated', () => {
   const [post] = parseFeed(`<feed><entry><link href="${url}"/><title>News</title><summary>Short overview</summary></entry></feed>`, source, stamp);
-  const blocks = [{ type: 'heading', text: 'Conclusion' }, { type: 'text', text: 'Original conclusion <unsafe>' }];
+  const article = extractNewsArticle(`<article><h2>Conclusion</h2><p>${long}</p><p>Original conclusion &lt;unsafe&gt;</p></article>`, url);
   post.persian = JSON.stringify({ title: 'خبر آزمون', body: 'خلاصه', sections: [{ heading: 'محدودیت‌ها', paragraphs: ['شرایط استفاده بررسی شد.'] }],
     originalTitle: post.title, originalExcerpt: post.excerpt });
-  post.news = JSON.stringify({ kind: 'article', blocks, author: 'Android Developers', license: null });
+  post.news = JSON.stringify({ ...article, license: null });
+  post.newsTranslationHash = newsTranslationHash(article);
+  const translated = planNewsTranslation(article).map(batch => validateNewsTranslation(batch, { withheld: false,
+    blocks: batch.map(({ id }) => ({ id, text: 'پایان گزارش فارسی <unsafe>' })) }));
+  post.newsTranslation = JSON.stringify({ state: 'complete', chunks: translated });
   let $ = load(renderPost(post, null, false));
   assert.match($('.news-sections').text(), /محدودیت‌ها/);
   assert.equal($('.news-origin').attr('href'), url);
-  assert.equal($('.original-news').length, 0);
-  post.news = JSON.stringify({ kind: 'article', blocks, author: 'Android Developers', license: 'https://creativecommons.org/licenses/by/2.5/' });
+  assert.equal($('.translated-news').length, 0);
+  post.news = JSON.stringify(article);
   $ = load(renderPost(post, null, false));
-  assert.match($('.original-news').text(), /Original conclusion <unsafe>/);
+  assert.match($('.translated-news').text(), /پایان گزارش فارسی <unsafe>/);
+  assert.equal($('.article-header .news-origin').length, 0);
+  assert.equal($('.news-source a').length, 2);
   assert.equal($('unsafe').length, 0);
+  post.newsTranslation = JSON.stringify({ state: 'pending', chunks: translated });
+  assert.equal(load(renderPost(post, null, false))('.translated-news').length, 0);
+});
+
+test('translation requires every block and rejects a conflicting article license', () => {
+  const html = `<article><h2>Intro</h2><p>${long}</p><a rel="license" href="https://creativecommons.org/licenses/by-nd/4.0/">License</a></article>`;
+  assert.equal(newsTranslationHash(extractNewsArticle(html, url)), null);
+  const accepted = extractNewsArticle(html.replace('by-nd', 'by'), url);
+  const [batch] = planNewsTranslation(accepted);
+  assert.throws(() => validateNewsTranslation(batch, { withheld: false, blocks: [{ id: 0, text: 'مقدمه' }] }));
+  assert.equal(validateNewsTranslation(batch, { withheld: true, blocks: [] }), null);
+});
+
+test('a global footer license does not apply to third-party articles', () => {
+  const html = `<main><article><p>${long}</p></article><footer><a rel="license" href="https://creativecommons.org/licenses/by/4.0/">Website license</a></footer></main>`;
+  const result = extractNewsArticle(html, 'https://openai.com/news/example');
+  assert.equal(result.license, null);
 });

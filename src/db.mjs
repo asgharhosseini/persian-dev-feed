@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export const dataDir = resolve(process.env.FEED_DATA_DIR || 'data');
+export const refreshEdition = 2;
 
 export function openDatabase() {
   mkdirSync(dataDir, { recursive: true });
@@ -26,6 +27,9 @@ export function openDatabase() {
     CREATE TABLE IF NOT EXISTS news_content (
       post_id TEXT PRIMARY KEY REFERENCES posts(id), document TEXT NOT NULL, checked TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS news_translations (
+      post_id TEXT PRIMARY KEY REFERENCES posts(id), source_hash TEXT NOT NULL, result TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
   return db;
@@ -48,7 +52,7 @@ export function claimRefresh(db, mode, now, stamp) {
     const previous = setting(db, 'status');
     const lastAttempt = previous?.attempted ? new Date(previous.attempted) : null;
     const engine = process.env.FEED_TRANSLATE === 'off' ? 'off' : process.env.FEED_ARTICLE_ENGINE || 'local';
-    const sameEngine = previous?.engine === engine;
+    const sameEngine = previous?.engine === engine && previous.edition === refreshEdition;
     const completedToday = sameEngine && previous?.day === stamp && previous.failed.length === 0
       && !['pending', 'partial', 'unavailable'].includes(previous.translation);
     const recentlyTried = sameEngine && lastAttempt && now - lastAttempt < 30 * 60_000;
