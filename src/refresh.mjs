@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { claimRefresh, openDatabase, persistRefresh, setSetting, setting } from './db.mjs';
-import { expandNews, expandRepository, fetchSource, getSources } from './sources.mjs';
+import { expandNews, expandRepository, fetchSource, getSources, isAndroidPost } from './sources.mjs';
 import { getTranslator, translatePost } from './translate.mjs';
 import { writeArticles } from './articles.mjs';
 import { discoverQuality, seedQuality } from './quality.mjs';
@@ -63,7 +63,8 @@ export async function refresh(mode = 'force') {
       || stored.get(post.id) || !sameHeadline.get(post.fingerprint, 'github', cutoff));
     await Promise.all(posts.map((post) => {
       const cached = stored.get(post.id);
-      if (cached?.excerpt && +now - Date.parse(cached.seen) < 7 * 86400_000 && cached.excerpt.includes('\n\n')) {
+      if (cached?.excerpt && +now - Date.parse(cached.seen) < 7 * 86400_000 && cached.excerpt.includes('\n\n')
+          && (!isAndroidPost(post) || cached.excerpt.length >= 1100)) {
         post.excerpt = cached.excerpt;
         return null;
       }
@@ -82,7 +83,7 @@ export async function refresh(mode = 'force') {
         for (const post of posts) {
           const cached = JSON.parse(stored.get(post.id)?.persian || 'null');
           if (cached?.originalTitle === post.title && cached?.originalExcerpt === post.excerpt
-              && (engine !== 'codex' || cached.engine === 'codex')) {
+              && (engine !== 'codex' || (cached.engine === 'codex' && (!isAndroidPost(post) || cached.example)))) {
             post.persian = JSON.stringify(cached);
           } else if (engine === 'codex' || post.category !== 'github' || post.excerpt) {
             needsTranslation.push(post);

@@ -40,3 +40,17 @@ button?.addEventListener('click', async () => {
 });
 
 if (button && document.body.dataset.running === 'true') timer = setTimeout(poll, 1800);
+
+for (const copy of document.querySelectorAll('[data-copy-code]')) {
+  copy.addEventListener('click', async () => {
+    const code = copy.closest('figure')?.querySelector('code');
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      copy.textContent = 'کپی شد';
+    } catch {
+      copy.textContent = 'کپی نشد';
+    }
+    setTimeout(() => { copy.textContent = 'کپی کد'; }, 1800);
+  });
+}

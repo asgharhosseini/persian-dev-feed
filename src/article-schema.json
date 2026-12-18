@@ -10,9 +10,10 @@
           "title": { "type": "string" },
           "intro": { "type": "string" },
           "body": { "type": "array", "items": { "type": "string" } },
-          "context": { "type": "string" }
+          "context": { "type": "string" },
+          "example": { "type": "string" }
         },
-        "required": ["id", "title", "intro", "body", "context"],
+        "required": ["id", "title", "intro", "body", "context", "example"],
         "additionalProperties": false
       }
     }

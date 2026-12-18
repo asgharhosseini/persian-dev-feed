@@ -1,4 +1,6 @@
-import { categories, shorten } from './sources.mjs';
+import { categories, isAndroidPost, shorten } from './sources.mjs';
+import { androidLessons, relatedAndroidLesson } from './android-lessons.mjs';
+import packageInfo from '../package.json' with { type: 'json' };
 
 const icons = {
   pulse: '<path d="M2 12h5l3-7 4 14 3-7h5"/>',
@@ -6,6 +8,7 @@ const icons = {
   github: '<path d="M8 6 2 12l6 6m8-12 6 6-6 6m-2-15-4 18"/>',
   quality: '<path d="M12 22S4 18 4 11V5l8-3 8 3v6c0 7-8 11-8 11Z"/><path d="m8.5 11.5 2.5 2.5 4.5-5"/>',
   mobile: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/>',
+  android: '<path d="M3 16h18v2H3zm2 0a7 7 0 0 1 14 0M6 4l2 4m10-4-2 4M9 12h.1m5.9 0h.1"/>',
   ai: '<path d="M12 2c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10Z"/>',
   programming: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
   all: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -38,7 +41,7 @@ function description(post) {
 }
 
 function topic(post, qualityView = false) {
-  const category = qualityView || (post.qualityFocus && post.rank === null) ? 'quality' : post.category;
+  const category = qualityView || (post.qualityFocus && post.rank === null) ? 'quality' : isAndroidPost(post) ? 'android' : post.category;
   return `<span class="topic" data-topic="${category}">${icon(category, 15)}${categories[category]}</span>`;
 }
 
@@ -78,7 +81,7 @@ function header(status, running) {
 function layout(title, body, status, running) {
   return `<!doctype html><html lang="fa" dir="rtl"><head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>${escape(title)} | نبض</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+    <title>${escape(title)} | نبض</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css?v=${packageInfo.version}"><script src="/app.js?v=${packageInfo.version}" defer></script>
   </head><body data-running="${running}"><a class="skip" href="#main">رفتن به محتوا</a>${header(status, running)}${body}
   <footer class="wrap footer"><a class="brand" href="/"><span class="mark">${icon('pulse', 19)}</span><strong>نبض<span>.</span></strong></a><span>خبرخوان برنامه‌نویسی</span></footer></body></html>`;
 }
@@ -107,18 +110,34 @@ function empty(running, category, archive, page) {
   return `<section class="empty">${icon(running ? 'refresh' : 'archive', 28)}<h2>${running ? 'مطالب در حال آماده‌سازی هستند' : 'مطلبی برای نمایش نیست'}</h2><p>${running ? 'پس از پایان دریافت، فهرست به‌روز می‌شود.' : 'پس از دریافت از منابع، مطالب اینجا نمایش داده می‌شوند.'}</p>${page > 1 || category !== 'all' ? `<a href="${feedLink('all', archive)}">دیدن همه مطالب</a>` : ''}</section>`;
 }
 
+function androidShelf(compact) {
+  const lessons = compact ? androidLessons.slice(0, 3) : androidLessons;
+  return `<section class="feed-list" aria-labelledby="android-lessons"><div class="section-title">
+    <h2 id="android-lessons">مفاهیم اندروید با مثال</h2>${compact ? `<a href="${feedLink('android')}">همه مفاهیم اندروید ${icon('left', 17)}</a>` : ''}</div>
+    <div class="cards">${lessons.map((lesson) => `<article class="card">
+      <div class="card-meta"><span class="topic" data-topic="android">${icon('android', 15)}${escape(lesson.label)}</span></div>
+      <h3><a href="/android/${lesson.slug}">${escape(lesson.title)}</a></h3>
+      <p class="summary">${escape(lesson.intro)}</p>
+      <div class="card-footer"><span>${escape(lesson.language)}</span><a class="card-arrow" href="/android/${lesson.slug}" tabindex="-1" aria-hidden="true">${icon('left', 21)}</a></div>
+    </article>`).join('')}</div></section>`;
+}
+
 export function renderFeed({ posts, status, running, category, archive, page, more, trends, quality = [] }) {
   const hero = !archive && page === 1 && category === 'all';
-  const featured = hero ? (posts.find((post) => ['mobile', 'ai'].includes(post.category)) || posts[0]) : null;
+  const featured = hero ? (posts.find((post) => ['mobile', 'android', 'ai'].includes(post.category)) || posts[0]) : null;
   const rest = featured ? posts.filter((post) => post.id !== featured.id) : posts;
-  const heading = archive ? 'آرشیو مطالب' : 'نبضِ برنامه‌نویسی';
-  const listHeading = category === 'all' ? (archive ? 'همه مطالب' : 'تازه‌ترین مطالب') : categories[category];
+  const android = category === 'android';
+  const lessons = android && page === 1 && !archive;
+  const heading = archive ? 'آرشیو مطالب' : android ? 'مفاهیم اندروید' : 'نبضِ برنامه‌نویسی';
+  const listHeading = android ? 'تازه‌های رسمی اندروید' : category === 'all' ? (archive ? 'همه مطالب' : 'تازه‌ترین مطالب') : categories[category];
   return layout(archive ? 'آرشیو' : 'خبرخوان برنامه‌نویسی', `<main id="main" class="wrap">
-    <div class="masthead"><div><div class="today">${icon('clock', 16)}${longDate.format(new Date())}</div><h1>${heading}<span>.</span></h1>${archive ? '' : '<p>ترندهای گیت‌هاب، تازه‌های موبایل و هوش مصنوعی</p>'}</div><div class="mast-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+    <div class="masthead"><div><div class="today">${icon('clock', 16)}${longDate.format(new Date())}</div><h1>${heading}<span>.</span></h1>${archive ? '' : android ? '<p>درس‌های فارسی با مثال Kotlin و تازه‌های Android Developers</p>' : '<p>ترندهای گیت‌هاب، تازه‌های موبایل و هوش مصنوعی</p>'}</div><div class="mast-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
     ${nav(category, archive)}
     ${featured ? `<div class="hero${trends.length ? ' with-rail' : ''}">${card(featured, true)}${trendRail(trends)}</div>` : ''}
     ${quality.length ? `<section class="feed-list" aria-labelledby="quality-title"><div class="section-title"><h2 id="quality-title">ابزارهایی برای کیفیت کد</h2><a href="/?category=quality">همه ابزارها ${icon('left', 17)}</a></div><div class="cards">${quality.map((post) => card(post, false, true)).join('')}</div></section>` : ''}
-    ${rest.length ? `<section class="feed-list" aria-labelledby="list-title"><h2 id="list-title">${listHeading}</h2><div class="cards">${rest.map((post) => card(post, false, category === 'quality')).join('')}</div></section>` : !featured && !quality.length ? empty(running, category, archive, page) : ''}
+    ${lessons ? androidShelf(false) : ''}
+    ${rest.length ? `<section class="feed-list" aria-labelledby="list-title"><h2 id="list-title">${listHeading}</h2><div class="cards">${rest.map((post) => card(post, false, category === 'quality')).join('')}</div></section>` : !featured && !quality.length && !lessons && !hero ? empty(running, category, archive, page) : ''}
+    ${hero ? androidShelf(true) : ''}
     ${page > 1 || more ? `<nav class="pages" aria-label="صفحه‌های مطالب">${page > 1 ? `<a href="${escape(feedLink(category, archive, page - 1))}">صفحه قبل</a>` : ''}<span>صفحه ${digits.format(page)}</span>${more ? `<a href="${escape(feedLink(category, archive, page + 1))}">مطالب قدیمی‌تر ${icon('left', 17)}</a>` : ''}</nav>` : ''}
   </main>`, status, running);
 }
@@ -156,18 +175,22 @@ function relevance(evidence) {
 
 function newsDetail(post, text) {
   const impact = {
+    android: 'پیش از استفاده در اپ، نسخهٔ SDK و وابستگی‌های لازم را با مستندات رسمی و نسخهٔ فعلی پروژه مقایسه کنید.',
     mobile: 'توسعه‌دهندگان موبایل می‌توانند جزئیات و نسخه‌های ذکرشده در منبع را با ابزارها و نسخه‌های پروژه خود مقایسه کنند.',
     ai: 'برای ارزیابی کاربرد این خبر در پروژه، قابلیت‌ها، محدودیت‌ها و شرایط استفاده را در منبع بررسی کنید.',
     programming: 'اگر از ابزار یا فناوری مطرح‌شده در این خبر استفاده می‌کنید، جزئیات فنی و نسخه‌های مرتبط را در منبع بخوانید.',
   };
+  const lesson = isAndroidPost(post) ? relatedAndroidLesson(`${post.title} ${post.excerpt}`) : null;
   return `<h2>چه اتفاقی افتاده؟</h2>${paragraphs(text.body || post.excerpt || 'این ورودی فقط عنوان و پیوند منبع دارد. جزئیات در مطلب اصلی قابل خواندن است.')}
     ${post.points !== null ? `<p>این خبر هنگام دریافت ${digits.format(post.points)} رأی در Hacker News داشت.</p>` : ''}
-    <h2>ارتباط با برنامه‌نویسی</h2><p>${escape(text.context || relevance(`${post.title} ${post.excerpt}`) || impact[post.category])}</p>`;
+    <h2>ارتباط با برنامه‌نویسی</h2><p>${escape(text.context || relevance(`${post.title} ${post.excerpt}`) || impact[post.category])}</p>
+    ${isAndroidPost(post) && text.example ? `<h2>مثال عملی در پروژه</h2>${paragraphs(text.example)}` : ''}
+    ${lesson ? `<a class="lesson-reference" href="/android/${lesson.slug}">آموزش مرتبط با مثال · ${escape(lesson.title)} ${icon('left', 17)}</a>` : ''}`;
 }
 
 export function renderPost(post, status, running) {
   const text = description(post);
-  const category = post.qualityFocus ? 'quality' : post.category;
+  const category = post.qualityFocus ? 'quality' : isAndroidPost(post) ? 'android' : post.category;
   const repository = category === 'github' || category === 'quality';
   const articleDate = post.qualityDate || (post.category === 'github' ? post.seen : post.published);
   return layout(text.title, `<main id="main" class="wrap reading"><a class="back" href="${escape(feedLink(category))}">بازگشت به ${categories[category]} ${icon('left', 17)}</a>
@@ -177,6 +200,23 @@ export function renderPost(post, status, running) {
       ${text.localized || (post.qualityFocus && post.excerpt) ? `<details><summary>متن اصلی دریافتی</summary><p dir="auto">${escape(post.title)}</p>${post.excerpt ? paragraphs(post.excerpt) : ''}</details>` : ''}
       <a class="source-link" href="${escape(post.url)}" target="_blank" rel="noopener noreferrer">${repository ? 'مشاهده مخزن' : 'خواندن منبع اصلی'} ${icon('link', 18)}</a></div>
     </article></main>`, status, running);
+}
+
+export function renderAndroidLesson(lesson, status, running) {
+  return layout(lesson.title, `<main id="main" class="wrap reading">
+    <a class="back" href="${feedLink('android')}">بازگشت به مفاهیم اندروید ${icon('left', 17)}</a>
+    <article><header class="article-header">
+      <span class="topic" data-topic="android">${icon('android', 15)}${escape(lesson.label)}</span>
+      <h1>${escape(lesson.title)}</h1><p class="article-intro">${escape(lesson.intro)}</p></header>
+    <div class="article-body">
+      <h2>مفهوم و کاربرد</h2><p>${escape(lesson.concept)}</p>
+      <h2>مثال در پروژه</h2><p>${escape(lesson.setup)}</p>
+      <figure class="lesson-code"><figcaption><bdi>${escape(lesson.language)}</bdi><button type="button" data-copy-code>کپی کد</button></figcaption>
+      <pre dir="ltr" tabindex="0" aria-label="نمونه کد"><code>${escape(lesson.code)}</code></pre></figure>
+      <h2>مثال چطور کار می‌کند؟</h2><ol>${lesson.steps.map((step) => `<li>${escape(step)}</li>`).join('')}</ol>
+      <h2>تمرین و نتیجهٔ مورد انتظار</h2><p>${escape(lesson.exercise)}</p>
+      <h2>مستندات رسمی</h2><ul class="lesson-sources">${lesson.sources.map(([label, url]) => `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ${icon('link', 17)}</a></li>`).join('')}</ul>
+    </div></article></main>`, status, running);
 }
 
 export function renderMissing(status, running) {

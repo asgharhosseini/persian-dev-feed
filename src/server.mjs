@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { openDatabase, setting } from './db.mjs';
 import { categories } from './sources.mjs';
 import { seedQuality } from './quality.mjs';
-import { renderFeed, renderMissing, renderPost } from './views.mjs';
+import { renderAndroidLesson, renderFeed, renderMissing, renderPost } from './views.mjs';
+import { getAndroidLesson } from './android-lessons.mjs';
 
 const port = Number(process.env.FEED_PORT || 4178);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('FEED_PORT must be an integer from 1 to 65535');
@@ -31,6 +32,8 @@ const prepared = {
     WHERE CASE @category
       WHEN 'quality' THEN quality_picks.post_id IS NOT NULL
       WHEN 'github' THEN category = 'github' AND rank IS NOT NULL
+      WHEN 'android' THEN category = 'android' OR (category = 'mobile' AND source = 'Android Developers')
+      WHEN 'mobile' THEN category IN ('mobile', 'android')
       WHEN 'all' THEN @archive OR category != 'github' OR rank IS NOT NULL
       ELSE category = @category END
     ORDER BY CASE WHEN @category = 'quality' THEN qualityDate END DESC,
@@ -115,6 +118,9 @@ const server = createServer(async (request, response) => {
       return reply(response, 200, renderFeed({ posts: posts.slice(0, pageSize), category, page, archive, trends, quality, status,
         running: current.running, more: posts.length > pageSize }), html);
     }
+    const lessonSlug = url.pathname.match(/^\/android\/([a-z0-9-]+)$/)?.[1];
+    const lesson = lessonSlug && getAndroidLesson(lessonSlug);
+    if (lesson) return reply(response, 200, renderAndroidLesson(lesson, status, current.running), html);
     const match = url.pathname.match(/^\/post\/([a-f0-9]{20})$/);
     const post = match && prepared.post.get(match[1]);
     if (post) return reply(response, 200, renderPost(post, status, current.running), html);

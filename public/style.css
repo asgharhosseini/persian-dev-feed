@@ -84,6 +84,7 @@ h1, h2, h3, p { margin: 0; }
 .topic[data-topic=ai] { background: #e8e3f0; color: #594377; }
 .topic[data-topic=github] { background: #f5e1d8; color: #8d3526; }
 .topic[data-topic=quality] { background: #d7edeb; color: #245951; }
+.topic[data-topic=android] { background: #dcebd8; color: #2f5938; }
 .section-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 12px; }
 .feed-list .section-title h2 { margin: 0; }
 .section-title a { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; color: var(--accent); font-weight: 720; font-size: .88rem; }
@@ -136,6 +137,14 @@ body > main { flex: 1 0 auto; margin-bottom: 42px; }
 .article-body { font-size: 1.05rem; line-height: 2; overflow-wrap: anywhere; }
 .article-body h2 { margin-block: 17px 5px; font-size: 1.27rem; }
 .article-body p[dir] { text-align: right; }
+.lesson-reference { display: inline-flex; align-items: center; gap: .45rem; color: var(--accent); margin-top: 12px; min-height: 44px; }
+.lesson-reference:hover, .lesson-sources a:hover { text-decoration: underline; }
+.lesson-code { margin: 14px 0 20px; border-radius: 12px; background: #242d27; color: #eff5ef; overflow: hidden; }
+.lesson-code figcaption { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 14px; border-bottom: 1px solid #566557; font-size: .88rem; }
+.lesson-code button { min-height: 44px; padding-inline: 12px; border: 1px solid #738676; border-radius: 7px; color: inherit; background: #344337; }
+.lesson-code pre { margin: 0; padding: clamp(12px, 3vw, 22px); max-width: 100%; overflow-x: auto; overflow-wrap: normal; text-align: left; font-size: .88rem; line-height: 1.65; tab-size: 4; }
+.lesson-code :focus-visible { outline-color: #eab397; outline-offset: -3px; }
+.lesson-sources a { color: var(--accent); }
 .article-body details { margin-top: 23px; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .article-body summary { cursor: pointer; color: var(--muted); width: fit-content; }
 .source-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 3px 13px; margin-top: 22px; background: var(--accent); color: white; border-radius: 8px; font-weight: 700; }

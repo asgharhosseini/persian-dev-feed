@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { load } from 'cheerio';
 
-export const categories = { github: 'ترند گیت‌هاب', quality: 'کیفیت کد', mobile: 'توسعه موبایل', ai: 'هوش مصنوعی', programming: 'برنامه‌نویسی' };
+export const categories = { github: 'ترند گیت‌هاب', quality: 'کیفیت کد', mobile: 'توسعه موبایل', android: 'مفاهیم اندروید', ai: 'هوش مصنوعی', programming: 'برنامه‌نویسی' };
+
+export function isAndroidPost(post) {
+  return post.category === 'android' || (post.category === 'mobile' && post.source === 'Android Developers');
+}
 
 export function postId(key) {
   return createHash('sha256').update(key).digest('hex').slice(0, 20);
@@ -10,7 +14,7 @@ export function postId(key) {
 const mobileTerms = /\b(android|ios|swiftui|react native|flutter|jetpack|kotlin|mobile|xcode)\b/i;
 const aiTerms = /\b(ai|llms?|machine learning|pytorch|gemini|openai|chatgpt|claude|ollama|inference)\b/i;
 const devTerms = /\b(programming|developer|typescript|javascript|python|rust|linux|github|software|compiler|database|postgres|browser|open.source|webassembly|web dev)\b/i;
-const editorialHosts = new Set(['android-developers.googleblog.com', 'developer.apple.com', 'openai.com', 'huggingface.co', 'github.blog']);
+const editorialHosts = new Set(['developer.android.com', 'android-developers.googleblog.com', 'developer.apple.com', 'openai.com', 'huggingface.co', 'github.blog']);
 
 export async function fetchText(url, type = 'text', headers = {}) {
   const response = await fetch(url, {
@@ -89,7 +93,7 @@ function post(raw, source, stamp) {
     published: dateOr(raw.date, stamp), seen: stamp, rank: raw.rank ?? null,
     stars: raw.stars ?? null, starsToday: raw.starsToday ?? null,
     language: raw.language || null, points: raw.points ?? null,
-    excerpt: shorten(raw.excerpt || '', 750), persian: null,
+    excerpt: shorten(raw.excerpt || '', isAndroidPost({ category, source: source.name }) ? 2800 : 750), persian: null,
     fingerprint: raw.title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(),
   };
 }
@@ -190,16 +194,17 @@ export async function expandRepository(post) {
 }
 
 export async function expandNews(post) {
-  if (!editorialHosts.has(new URL(post.url).hostname) || post.excerpt.length >= 500) return post;
+  const android = isAndroidPost(post);
+  if (!editorialHosts.has(new URL(post.url).hostname) || post.excerpt.length >= (android ? 2200 : 500)) return post;
   try {
     const $ = load(await fetchText(post.url));
     const summary = post.excerpt.replace(/[.\s]+$/, '').toLowerCase();
     const lead = $('article p, .post-body p, main .prose p').toArray().map((element) => plain($(element).html() || ''))
       .filter((paragraph) => paragraph.length >= 55 && !paragraph.toLowerCase().startsWith(summary || '\0')
         && !/^(?:copyright|subscribe|sign up|log in|today's newsletter)/i.test(paragraph))
-      .slice(0, 3);
+      .slice(0, android ? 7 : 3);
     const excerpts = [post.excerpt, ...new Set(lead)].filter(Boolean);
-    if (excerpts.length) post.excerpt = shorten(excerpts.join('\n\n'), 1100);
+    if (excerpts.length) post.excerpt = shorten(excerpts.join('\n\n'), android ? 2800 : 1100);
   } catch {
     // Keep the summary from the feed if opening the original article fails.
   }
